@@ -228,6 +228,22 @@ class TakeTests(APITestCase):
         self.assertTrue(data['is_mine'])
         self.assertFalse(data['is_most_helpful'])
 
+    def test_take_keeps_its_title(self):
+        FilmReaction.objects.create(film_id=FILM, user=self.viewer, reaction='loved')
+        self.client.force_authenticate(self.viewer)
+        response = self.client.post(self.url, {'title': '  A classic  ', 'body': 'Hi.'}, format='json')
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.json()['title'], 'A classic')
+        feed = self.client.get(self.url).json()
+        self.assertEqual(feed[0]['title'], 'A classic')
+
+    def test_take_can_use_the_wizard_express_skin(self):
+        FilmReaction.objects.create(film_id=FILM, user=self.viewer, reaction='loved')
+        self.client.force_authenticate(self.viewer)
+        response = self.client.post(self.url, {'body': 'All aboard.', 'skin': 'wizard_express'}, format='json')
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.json()['skin'], 'wizard_express')
+
     def test_take_skin_defaults_to_normal(self):
         FilmReaction.objects.create(film_id=FILM, user=self.viewer, reaction='loved')
         self.client.force_authenticate(self.viewer)

@@ -77,6 +77,37 @@ class MovieListTests(APITestCase):
         self.assertEqual([item['name'] for item in data], ['Ana picks'])
         self.assertEqual(data[0]['owner']['username'], 'ana')
 
+    def test_explore_lists_include_all_owners_newest_first_and_viewer_state(self):
+        self.post_list(name='Mine')
+        ana_list = MovieList.objects.create(owner=self.ana, name='Ana picks')
+        MovieList.objects.create(owner=self.zed, name='Stranger picks')
+        self.client.put(f'{URL}{ana_list.id}/like/', {'active': True}, format='json')
+        self.client.put(f'{URL}{ana_list.id}/save/', {'active': True}, format='json')
+
+        response = self.client.get(f'{URL}explore/')
+        data = response.data['data']
+
+        self.assertEqual(
+            [item['name'] for item in data],
+            ['Stranger picks', 'Ana picks', 'Mine'],
+        )
+        self.assertEqual(data[0]['owner']['username'], 'zed')
+        ana_item = data[1]
+        self.assertEqual((ana_item['liked'], ana_item['saved']), (True, True))
+        self.assertEqual(set(ana_item), {
+            'id', 'name', 'owner', 'is_mine', 'film_count', 'posters',
+            'likes', 'liked', 'comments', 'saved', 'saves', 'created_at',
+        })
+
+    def test_explore_lists_are_capped_at_thirty(self):
+        for index in range(31):
+            MovieList.objects.create(owner=self.ana, name=f'List {index}')
+
+        data = self.client.get(f'{URL}explore/').data['data']
+
+        self.assertEqual(len(data), 30)
+        self.assertNotIn('List 0', [item['name'] for item in data])
+
     def test_only_the_owner_can_rename_or_delete(self):
         theirs = MovieList.objects.create(owner=self.ana, name='Ana picks')
         mine = self.post_list().data['id']
@@ -182,6 +213,20 @@ class MovieListTests(APITestCase):
         self.client.force_authenticate(self.zed)
         self.assertEqual(self.client.get(f'{URL}saved/').data['data'], [])
 
+    def test_a_list_counts_its_saves_without_saying_who(self):
+        theirs = MovieList.objects.create(owner=self.ana, name='Noir')
+
+        saved = self.client.put(f'{URL}{theirs.id}/save/', {'active': True}, format='json')
+        self.assertEqual(saved.data['saves'], 1)
+
+        self.client.force_authenticate(self.zed)
+        seen = self.client.get(f'{URL}{theirs.id}/').data
+        self.assertEqual((seen['saves'], seen['saved']), (1, False))
+
+        self.client.force_authenticate(self.me)
+        unsaved = self.client.put(f'{URL}{theirs.id}/save/', {'active': False}, format='json')
+        self.assertEqual(unsaved.data['saves'], 0)
+
     def test_sharing_a_list_posts_a_card_in_each_friends_chat(self):
         from messaging.models import Message
 
@@ -212,3 +257,4 @@ class MovieListTests(APITestCase):
         self.client.force_authenticate(None)
 
         self.assertEqual(self.client.get(URL).status_code, 401)
+        self.assertEqual(self.client.get(f'{URL}explore/').status_code, 401)

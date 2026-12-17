@@ -259,7 +259,7 @@ def take_item(take, viewer):
     return next(item for item in takes_for_film(take.film_id, viewer) if item['id'] == take.id)
 
 
-def create_take(film_id, user, body, tag=Tag.REVIEW, skin=CardSkin.NORMAL, spoiler=False):
+def create_take(film_id, user, body, tag=Tag.REVIEW, skin=CardSkin.NORMAL, spoiler=False, title=''):
     reaction = None
     if tag == Tag.REVIEW:
         reaction = (
@@ -274,8 +274,8 @@ def create_take(film_id, user, body, tag=Tag.REVIEW, skin=CardSkin.NORMAL, spoil
     try:
         with transaction.atomic():
             take = Take.objects.create(
-                film_id=film_id, author=user, reaction=reaction, tag=tag, body=body,
-                skin=skin, spoiler=spoiler,
+                film_id=film_id, author=user, reaction=reaction, tag=tag,
+                title=(title or '').strip(), body=body, skin=skin, spoiler=spoiler,
             )
     except IntegrityError:
         raise TakeError(409, 'already_posted', 'You already shared a take for this film.')

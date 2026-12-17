@@ -32,6 +32,17 @@ Errors from the new endpoints go through `config/exceptions.py` and look like
 | GET, POST | `watchlist/` | yes | Paginated watchlist / add |
 | DELETE | `watchlist/<film_id>/` | yes | Remove |
 
+## Watch challenges — `/api/challenges/`
+
+| Method | Path | App | Purpose |
+|---|---|---|---|
+| GET | `` | yes | List curated challenges with film details, watched progress, enrollment and completion state |
+| GET | `<key>/` | yes | One challenge; keys are `batman`, `wizarding` and `hunger_games` |
+| POST | `<key>/join/` | yes | Enroll once and add films not already watched to the user's watchlist |
+
+Watching every film in a challenge unlocks its associated profile frame. Challenge
+progress includes films watched before enrollment.
+
 ## Lists — `/api/film/` (legacy, still used by Home)
 
 `get_top_5_movies`, `get_wathced_list_movies`, `get_watch_list_movies`,
@@ -59,9 +70,9 @@ Retire after the app moves to `/api/lists/`.
 |---|---|---|---|
 | GET | `films/<film_id>/summary/` | yes | Reaction counts per feeling, `total` people, `my_reactions` (pick order; `my_reaction` = first, for older clients), most felt, positive percentages (people, by their leaning) |
 | PUT | `films/<film_id>/reaction/` | yes | Set own feelings: `{"reactions": [...]}` up to 3, replaces the set, `[]` clears; older `{"reaction": x|null}` still works. Error `invalid_reaction` |
-| GET, POST | `films/<film_id>/takes/` | yes | List / create takes on a film (body up to 1500 characters; `author_frame` is the author's equipped frame). Each take has `reaction` (the first feeling, stored on the take) and `author_reactions` (the author's current feelings, up to 3, pick order). Optional `skin` (`normal` default, `electric_thunder`) sets the card background others see. Optional `spoiler` (bool, default false) tells apps to blur the take until the reader taps |
+| GET, POST | `films/<film_id>/takes/` | yes | List / create takes on a film (body up to 1500 characters; optional title up to 120; `author_frame` is the author's equipped frame). Each take has `reaction` (the first feeling, stored on the take) and `author_reactions` (the author's current feelings, up to 3, pick order). Optional `skin` (`normal` default, `electric_thunder`, `wizard_express`) sets the card background others see. Optional `spoiler` (bool, default false) tells apps to blur the take until the reader taps |
 | GET | `films/<film_id>/friends/` | yes | Friends' activity on a film (one row per feeling; `user` includes `equipped_frame`) |
-| POST | `topics/` | yes | Create a discussion, question, poll, scene or spoiler post (optional `skin`, as above) |
+| POST | `topics/` | yes | Create a discussion, question, poll, scene or spoiler post (optional title and `skin`, as above) |
 | GET | `topics/trending/` | yes | Trending topics |
 | GET | `top/?tag=` | yes | Top 100 takes of all time by replies (x2) and votes, optionally one tag (`review`, `question`, `discussion`, `hot_take`, `poll`, `scene`). Error `invalid_tag` |
 | GET | `explore/` | yes | Explore feed |
@@ -114,6 +125,7 @@ heart, save, share and comment on them.
 |---|---|---|---|
 | GET, POST | `` | yes | Your lists; create `{name, films: [{film_id, title, poster_url?}]}` (1–50 films) |
 | GET | `friends/` | yes | Friends' lists |
+| GET | `explore/` | yes | 30 most recent public lists from all users |
 | GET | `saved/` | yes | Lists you saved, newest save first |
 | GET, PATCH, DELETE | `<id>/` | yes | One list with its films; the owner renames, replaces films or deletes |
 | PUT | `<id>/like/` | yes | `{active}` — a heart, your own list included |

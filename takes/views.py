@@ -15,6 +15,7 @@ MAX_TAKE_LENGTH = 1500
 
 
 class TakeBodySerializer(serializers.Serializer):
+    title = serializers.CharField(max_length=120, required=False, allow_blank=True, default='', trim_whitespace=True)
     body = serializers.CharField(max_length=MAX_TAKE_LENGTH, trim_whitespace=True)
     tag = serializers.ChoiceField(choices=Tag.choices, default=Tag.REVIEW)
     skin = serializers.ChoiceField(choices=CardSkin.choices, default=CardSkin.NORMAL)
@@ -170,6 +171,7 @@ def film_takes(request, film_id):
         serializer.validated_data['tag'],
         skin=serializer.validated_data['skin'],
         spoiler=serializer.validated_data['spoiler'],
+        title=serializer.validated_data['title'],
     )
     return Response(item, status=201)
 

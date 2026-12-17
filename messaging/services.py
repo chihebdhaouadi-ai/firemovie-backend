@@ -250,6 +250,7 @@ def take_card(item, comment=None, event='shared'):
             'tag': item.get('tag') or '',
             'title': (item.get('title') or '')[:MAX_CARD_TEXT],
             'body': (item.get('body') or '')[:MAX_CARD_TEXT],
+            'skin': item.get('skin') or 'normal',
             'author': item.get('author_name') or '',
             'author_avatar': item.get('author_avatar'),
             'film_title': film.get('title'),

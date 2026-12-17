@@ -8,6 +8,7 @@ from takes.services import friend_ids
 from .models import MovieList, MovieListComment, MovieListItem, MovieListLike, SavedMovieList
 
 FRIENDS_LIMIT = 30
+EXPLORE_LIMIT = 30
 COVER_POSTERS = 4
 
 
@@ -18,6 +19,7 @@ def _annotated(queryset, viewer):
         .annotate(
             like_count=Count('likes', distinct=True),
             comment_count=Count('comments', distinct=True),
+            save_count=Count('saves', distinct=True),
             liked=Exists(MovieListLike.objects.filter(movie_list=OuterRef('pk'), user=viewer)),
             saved=Exists(SavedMovieList.objects.filter(movie_list=OuterRef('pk'), user=viewer)),
         )
@@ -32,7 +34,7 @@ def _user(user, request=None):
 
 def list_item(movie_list, viewer, request=None):
     """A list as a card: its name, owner, how many films, the first few
-    posters for the stacked cover, hearts and comments."""
+    posters for the stacked cover, hearts, comments and saves."""
     items = list(movie_list.items.all())
     return {
         'id': movie_list.id,
@@ -45,6 +47,8 @@ def list_item(movie_list, viewer, request=None):
         'liked': bool(getattr(movie_list, 'liked', False)),
         'comments': getattr(movie_list, 'comment_count', 0),
         'saved': bool(getattr(movie_list, 'saved', False)),
+        # How many people saved it; who saved it stays private.
+        'saves': getattr(movie_list, 'save_count', 0),
         'created_at': movie_list.created_at,
     }
 
@@ -64,6 +68,11 @@ def my_lists(viewer):
 
 def friends_lists(viewer):
     return _annotated(MovieList.objects.filter(owner_id__in=friend_ids(viewer)), viewer)[:FRIENDS_LIMIT]
+
+
+def explore_lists(viewer):
+    """Recent public lists across the community."""
+    return _annotated(MovieList.objects.all(), viewer)[:EXPLORE_LIMIT]
 
 
 def saved_lists(viewer, limit=100):

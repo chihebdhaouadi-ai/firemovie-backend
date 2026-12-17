@@ -113,6 +113,14 @@ def friends_lists(request):
     })
 
 
+@api_view(['GET'])
+def explore_lists(request):
+    """Recent public lists across the community."""
+    return Response({
+        'data': [services.list_item(item, request.user, request) for item in services.explore_lists(request.user)],
+    })
+
+
 @api_view(['GET', 'PATCH', 'DELETE'])
 def list_detail(request, list_id):
     movie_list = _find(list_id, request.user)

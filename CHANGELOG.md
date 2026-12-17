@@ -7,6 +7,14 @@ All notable changes to the FilmSage backend. Format:
 ## [Unreleased]
 
 ### Added
+- Authenticated `GET /api/movie-lists/explore/`: the 30 newest public lists
+  across all users, with viewer-specific like and save state.
+- Movie lists: every list now carries `saves`, how many people saved it (not who).
+- Authenticated `/api/challenges/` endpoints expose curated watch-challenge progress;
+  joining queues unwatched films and completing a challenge unlocks its profile frame
+  (`films.0004`).
+- Take creation accepts an optional title and the `wizard_express` card skin; take
+  shares retain their skin (`takes.0017`).
 - `POST /api/social/notifications/<id>/read` marks one of your notifications read.
 - Movie list comments take replies (`parent_id`) and an optional photo (`image`,
   multipart; JPEG/PNG/WebP up to 5 MB). Each comment now returns `parent_id`,

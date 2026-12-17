@@ -62,3 +62,27 @@ class FilmEntry(models.Model):
 
     def __str__(self):
         return f'{self.user_id}:{self.list_type}:{self.film_id}'
+
+
+class ChallengeEnrollment(models.Model):
+    """A user who started a watch challenge (see films/challenges.py)."""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='challenge_enrollments',
+    )
+    challenge_key = models.CharField(max_length=32)
+    joined_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'challenge_enrollments'
+        constraints = [
+            UniqueConstraint(
+                fields=['user', 'challenge_key'],
+                name='challenge_enrollment_unique',
+            ),
+        ]
+
+    def __str__(self):
+        return f'{self.user_id}:{self.challenge_key}'

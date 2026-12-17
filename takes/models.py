@@ -26,10 +26,11 @@ class Tag(models.TextChoices):
 
 
 class CardSkin(models.TextChoices):
-    """The background a take card is drawn with. Every user owns these two."""
+    """The background a take card is drawn with. Every user owns all of them."""
 
     NORMAL = 'normal', 'Normal'
     ELECTRIC_THUNDER = 'electric_thunder', 'Electric thunder'
+    WIZARD_EXPRESS = 'wizard_express', 'Wizard Express'
 
 
 class ReportReason(models.TextChoices):
