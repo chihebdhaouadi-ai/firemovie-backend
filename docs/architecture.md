@@ -59,7 +59,13 @@ before a film is cached.
 | RapidAPI imdb232 | Movie news feed | `IMDB232_RAPIDAPI_KEY` | `articles/news_source.py` |
 | OpenRouter | Translation of takes and comments | `OPENROUTER_API_KEY`, `OPENROUTER_TRANSLATE_MODEL` | `takes/translation.py` |
 | Heroku Postgres | Database | `DATABASE_URL` | `dj_database_url` |
-| Bucketeer (S3) | Uploaded media | `BUCKETEER_*` | `django-storages` |
+| Supabase Storage (S3-compatible) | Render user-uploaded media | `SUPABASE_STORAGE_BUCKET`, `SUPABASE_S3_*` | `django-storages` |
+| Bucketeer (S3) | Heroku uploaded media | `BUCKETEER_*` | `django-storages` |
+
+On Render, a private Supabase Storage bucket is accessed through its S3-compatible
+endpoint. Django issues signed read URLs; keep the S3 credentials in Render environment
+variables and never in the Flutter app. If Supabase settings are partially configured,
+Django fails fast instead of silently falling back to Render's ephemeral filesystem.
 
 All outbound calls use `urllib` with timeouts and are cached in Django's cache.
 

@@ -7,6 +7,8 @@ All notable changes to the FilmSage backend. Format:
 ## [Unreleased]
 
 ### Added
+- Supabase Storage support through its S3-compatible endpoint for durable Render uploads;
+  signed URLs serve private media, while local development and Heroku Bucketeer remain supported.
 - Authenticated `GET /api/movie-lists/explore/`: the 30 newest public lists
   across all users, with viewer-specific like and save state.
 - Movie lists: every list now carries `saves`, how many people saved it (not who).
