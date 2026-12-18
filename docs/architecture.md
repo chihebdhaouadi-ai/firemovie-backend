@@ -9,7 +9,7 @@ settings change.
 |---|---|
 | `config` | Settings, root URLs, unified API exception handler, WSGI/ASGI |
 | `accounts` | Custom `User` (balance, bio, avatar, cover, equipped_frame), register/login/profile, admin with progression |
-| `films` | `Film` cache of external metadata, `FilmEntry` lists (top5, watched, watchlist), catalog search/detail/stills/popular via `movie_source.py`; legacy `/api/film/` endpoints |
+| `films` | `Film` cache of external metadata, `FilmEntry` lists (top5, watched, watchlist), watch challenges and enrollment, catalog search/detail/stills/popular via `movie_source.py`; legacy `/api/film/` endpoints |
 | `takes` | Reactions, takes (review, discussion, question, poll, scene, spoiler), votes, polls, threaded comments with stance, comment votes, reputation (`reputation.py`: XP, levels, badges, frames), leaderboard, translation (`translation.py`) |
 | `social` | Follows, friend requests, movie suggestions, notifications |
 | `articles` | Staff-written articles (admin) and imdb232 movie news (`news_source.py`), API list and HTML pages |
@@ -22,7 +22,8 @@ settings change.
 ```
 User ─┬─< FilmEntry (film_id, list_type, slot_index)        unique per user/list/film, slot per user
       ├─< FilmReaction (film_id, reaction)                   unique per user/film
-      ├─< Take (film_id, reaction, tag, body, image, spoiler, scene, timecode)
+      ├─< ChallengeEnrollment (challenge_key)                unique per user/challenge
+      ├─< Take (film_id, title, reaction, tag, body, skin, image, spoiler, scene, timecode)
       │      ├─< TakeVote (kind)            unique per user/take
       │      ├─< PollOption ─< PollVote     one vote per user/take
       │      └─< TakeComment (body, stance, parent → TakeComment)
@@ -58,7 +59,13 @@ before a film is cached.
 | RapidAPI imdb232 | Movie news feed | `IMDB232_RAPIDAPI_KEY` | `articles/news_source.py` |
 | OpenRouter | Translation of takes and comments | `OPENROUTER_API_KEY`, `OPENROUTER_TRANSLATE_MODEL` | `takes/translation.py` |
 | Heroku Postgres | Database | `DATABASE_URL` | `dj_database_url` |
-| Bucketeer (S3) | Uploaded media | `BUCKETEER_*` | `django-storages` |
+| Supabase Storage (S3-compatible) | Render user-uploaded media | `SUPABASE_STORAGE_BUCKET`, `SUPABASE_S3_*` | `django-storages` |
+| Bucketeer (S3) | Heroku uploaded media | `BUCKETEER_*` | `django-storages` |
+
+On Render, a private Supabase Storage bucket is accessed through its S3-compatible
+endpoint. Django issues signed read URLs; keep the S3 credentials in Render environment
+variables and never in the Flutter app. If Supabase settings are partially configured,
+Django fails fast instead of silently falling back to Render's ephemeral filesystem.
 
 All outbound calls use `urllib` with timeouts and are cached in Django's cache.
 

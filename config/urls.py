@@ -10,6 +10,7 @@ urlpatterns = [
     path('api/account/', include('accounts.urls')),
     path('api/film/', include('films.urls')),
     path('api/lists/', include('films.list_urls')),
+    path('api/challenges/', include('films.challenge_urls')),
     path('api/films/', include('films.catalog_urls')),
     path('api/review/', include('reviews.urls')),
     path('api/social/', include('social.urls')),
@@ -17,6 +18,7 @@ urlpatterns = [
     path('api/articles/', include('articles.api_urls')),
     path('api/upcoming/', include('upcoming.urls')),
     path('api/messaging/', include('messaging.urls')),
+    path('api/movie-lists/', include('movielists.urls')),
     path('articles/', include('articles.urls')),
 ]
 

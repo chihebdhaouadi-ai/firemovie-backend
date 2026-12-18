@@ -15,7 +15,7 @@ from .models import Tag, Take, TakeComment, TakeVote, VoteKind
 PERIODS = ('week', 'month', 'all')
 LEADERBOARD_SIZE = 20
 TOP_CRITIC_RANK = 3
-FRAME_KEYS = ('bronze', 'explorer', 'debater', 'gold', 'legend')
+FRAME_KEYS = ('bronze', 'explorer', 'debater', 'gold', 'legend', 'gotham', 'wizarding', 'tribute')
 
 XP_PER_REVIEW = 20
 XP_PER_COMMENT = 5
@@ -219,8 +219,17 @@ def progress_for(user):
             _frame('debater', well_argued, 50),  # debater achievement
             _frame('gold', 1 if top_critic else 0, 1),  # top_critic badge
             _frame('legend', 0, 20, available=False),  # local_cinema achievement
+            _frame('gotham', *_challenge_watched(user, 'batman')),  # Batman watch challenge
+            _frame('wizarding', *_challenge_watched(user, 'wizarding')),  # Harry Potter challenge
+            _frame('tribute', *_challenge_watched(user, 'hunger_games')),  # Hunger Games challenge
         ],
     }
+
+
+def _challenge_watched(user, key):
+    # Imported here: films imports nothing from takes, but keep the edge lazy.
+    from films.challenges import watched_count
+    return watched_count(user, key)
 
 
 def is_frame_unlocked(user, key):

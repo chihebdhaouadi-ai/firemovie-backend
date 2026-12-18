@@ -209,5 +209,5 @@ class EquippedFrameTests(APITestCase):
         self.assertEqual(response.data['progress']['level'], 1)
         self.assertEqual(
             [frame['key'] for frame in response.data['progress']['frames']],
-            ['bronze', 'explorer', 'debater', 'gold', 'legend'],
+            ['bronze', 'explorer', 'debater', 'gold', 'legend', 'gotham', 'wizarding', 'tribute'],
         )

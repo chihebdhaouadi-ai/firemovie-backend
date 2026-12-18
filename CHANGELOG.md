@@ -7,6 +7,27 @@ All notable changes to the FilmSage backend. Format:
 ## [Unreleased]
 
 ### Added
+- Supabase Storage support through its S3-compatible endpoint for durable Render uploads;
+  signed URLs serve private media, while local development and Heroku Bucketeer remain supported.
+- Authenticated `GET /api/movie-lists/explore/`: the 30 newest public lists
+  across all users, with viewer-specific like and save state.
+- Movie lists: every list now carries `saves`, how many people saved it (not who).
+- Authenticated `/api/challenges/` endpoints expose curated watch-challenge progress;
+  joining queues unwatched films and completing a challenge unlocks its profile frame
+  (`films.0004`).
+- Take creation accepts an optional title and the `wizard_express` card skin; take
+  shares retain their skin (`takes.0017`).
+- `POST /api/social/notifications/<id>/read` marks one of your notifications read.
+- Movie list comments take replies (`parent_id`) and an optional photo (`image`,
+  multipart; JPEG/PNG/WebP up to 5 MB). Each comment now returns `parent_id`,
+  `image_url`, `is_writer` and `is_mine`. Migration `movielists.0003`.
+
+### Changed
+- `PUT /api/movie-lists/<id>/like/` now accepts a heart on your own list.
+
+### Fixed
+- A friend request notification no longer sends `friend_request_id` once the
+  request is answered, so the app stops offering Accept on accepted requests.
 - Messaging app (`/api/messaging/`): direct chats between friends, groups and
   private topics, with unread counts.
 - `GET /api/takes/friends/stories/`: friends' takes and comments from the last week

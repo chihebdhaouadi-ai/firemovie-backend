@@ -38,8 +38,9 @@ Without `RAPIDAPI_KEY` / `OMDB_API_KEY`, film search and detail return a
 
 All configuration comes from environment variables, documented in
 [.env.example](.env.example). Never commit `.env`. Production must set
-`DJANGO_DEBUG=False`, `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS`, `DATABASE_URL`
-(set by Heroku Postgres) and, for media, the `BUCKETEER_*` variables.
+`DJANGO_DEBUG=False`, `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS`, and `DATABASE_URL`.
+On Render, configure media with `SUPABASE_STORAGE_BUCKET` and `SUPABASE_S3_*`; Heroku
+media continues to use `BUCKETEER_*`.
 
 ## Checks
 
