@@ -3,6 +3,7 @@ import sys
 from pathlib import Path
 
 import dj_database_url
+from django.core.exceptions import ImproperlyConfigured
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -170,7 +171,40 @@ STORAGES = {
 MEDIA_URL = 'media/'
 MEDIA_ROOT = BASE_DIR / 'media'
 
-if os.environ.get('BUCKETEER_BUCKET_NAME'):
+SUPABASE_STORAGE_BUCKET = os.environ.get('SUPABASE_STORAGE_BUCKET', '').strip()
+SUPABASE_S3_ACCESS_KEY_ID = os.environ.get('SUPABASE_S3_ACCESS_KEY_ID', '').strip()
+SUPABASE_S3_SECRET_ACCESS_KEY = os.environ.get('SUPABASE_S3_SECRET_ACCESS_KEY', '').strip()
+SUPABASE_S3_ENDPOINT_URL = os.environ.get('SUPABASE_S3_ENDPOINT_URL', '').strip().rstrip('/')
+SUPABASE_S3_REGION = os.environ.get('SUPABASE_S3_REGION', '').strip()
+
+_supabase_s3_config = {
+    'SUPABASE_STORAGE_BUCKET': SUPABASE_STORAGE_BUCKET,
+    'SUPABASE_S3_ACCESS_KEY_ID': SUPABASE_S3_ACCESS_KEY_ID,
+    'SUPABASE_S3_SECRET_ACCESS_KEY': SUPABASE_S3_SECRET_ACCESS_KEY,
+    'SUPABASE_S3_ENDPOINT_URL': SUPABASE_S3_ENDPOINT_URL,
+    'SUPABASE_S3_REGION': SUPABASE_S3_REGION,
+}
+if any(_supabase_s3_config.values()):
+    missing_supabase_s3_settings = [
+        name for name, value in _supabase_s3_config.items() if not value
+    ]
+    if missing_supabase_s3_settings:
+        raise ImproperlyConfigured(
+            'Supabase Storage configuration is incomplete; missing: '
+            + ', '.join(missing_supabase_s3_settings)
+        )
+    AWS_STORAGE_BUCKET_NAME = SUPABASE_STORAGE_BUCKET
+    AWS_ACCESS_KEY_ID = SUPABASE_S3_ACCESS_KEY_ID
+    AWS_SECRET_ACCESS_KEY = SUPABASE_S3_SECRET_ACCESS_KEY
+    AWS_S3_ENDPOINT_URL = SUPABASE_S3_ENDPOINT_URL
+    AWS_S3_REGION_NAME = SUPABASE_S3_REGION
+    AWS_S3_ADDRESSING_STYLE = 'path'
+    AWS_QUERYSTRING_AUTH = True
+    AWS_QUERYSTRING_EXPIRE = 60 * 60 * 24 * 7
+    AWS_S3_SIGNATURE_VERSION = 's3v4'
+    AWS_S3_FILE_OVERWRITE = False
+    STORAGES['default'] = {'BACKEND': 'storages.backends.s3.S3Storage'}
+elif os.environ.get('BUCKETEER_BUCKET_NAME'):
     AWS_STORAGE_BUCKET_NAME = os.environ['BUCKETEER_BUCKET_NAME']
     AWS_ACCESS_KEY_ID = os.environ['BUCKETEER_AWS_ACCESS_KEY_ID']
     AWS_SECRET_ACCESS_KEY = os.environ['BUCKETEER_AWS_SECRET_ACCESS_KEY']
