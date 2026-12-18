@@ -3,3 +3,13 @@ __pycache__/
 *.pyc
 *.sqlite3
 .env
+
+# Local secrets and user-uploaded media
+.env.*
+!.env.example
+media/
+staticfiles/
+
+# Local tooling output
+.DS_Store
+graphify-out/
