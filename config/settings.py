@@ -62,6 +62,7 @@ INSTALLED_APPS = [
     'rest_framework',
     'rest_framework.authtoken',
     'corsheaders',
+    'channels',
     'accounts',
     'films',
     'reviews',
@@ -72,6 +73,7 @@ INSTALLED_APPS = [
     'upcoming',
     'messaging',
     'movielists',
+    'realtime',
 ]
 
 # Where the landing page's "Join" buttons send visitors (the FilmSage web app).
@@ -106,6 +108,26 @@ TEMPLATES = [
     },
 ]
 WSGI_APPLICATION = 'config.wsgi.application'
+# Served by uvicorn (see Procfile): HTTP through Django, WebSockets through Channels.
+ASGI_APPLICATION = 'config.asgi.application'
+
+# Realtime events (Django Channels). With REDIS_URL every worker and instance
+# shares one channel layer; without it (local dev, tests) events only reach
+# sockets held by the same process.
+REDIS_URL = os.environ.get('REDIS_URL', '')
+if REDIS_URL and not RUNNING_TESTS:
+    CHANNEL_LAYERS = {
+        'default': {
+            'BACKEND': 'channels_redis.core.RedisChannelLayer',
+            'CONFIG': {
+                'hosts': [{'address': REDIS_URL, 'socket_connect_timeout': 3}],
+                'capacity': 200,
+                'expiry': 30,
+            },
+        },
+    }
+else:
+    CHANNEL_LAYERS = {'default': {'BACKEND': 'channels.layers.InMemoryChannelLayer'}}
 
 DATABASES = {
     'default': dj_database_url.config(

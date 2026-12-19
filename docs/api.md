@@ -149,6 +149,56 @@ for new messages; there is no push yet.
 | GET | `conversations/<id>/messages/?after=<message id>` | yes | Oldest first; the newest 100, or only those after `after`. Marks the chat read. 404 for non-members |
 | POST | `conversations/<id>/messages/` | yes | `{body}` (max 2000). Error `empty_message` |
 
+## Realtime — `/ws/` (WebSocket)
+
+One socket per signed-in app. REST stays the source of truth: events say *what changed*
+(ids and counts) and the app re-fetches it with the endpoints above. Events are sent only
+after the write commits. If the socket is down, the app keeps polling REST.
+
+**Connect** to `wss://<host>/ws/` (`ws://` locally). Send the DRF token as the first frame,
+within 10 seconds; it never goes in the URL:
+
+```json
+{"type": "auth", "token": "<token>"}
+```
+
+Answer: `{"type": "ready", "user": <id>}`. A missing or bad token closes the socket with code
+`4401` (`{"type": "error", "code": "invalid_token" | "not_authenticated"}`); silence closes it
+with `4408`.
+
+**Client frames** (after `ready`)
+
+| Frame | Effect |
+|---|---|
+| `{"type": "subscribe", "topic": "take:<id>"}` | Comment thread, hearts and votes of a take or topic. Answer `subscribed`, or `error` `invalid_topic` / `not_found` / `too_many_topics` (50 max) |
+| `{"type": "subscribe", "topic": "list:<id>"}` | Comments and hearts of a movie list |
+| `{"type": "unsubscribe", "topic": "…"}` | Answer `unsubscribed` |
+| `{"type": "typing", "conversation": <id>}` | Relayed to the chat's other members as a `typing` event (at most every 2 s); `error` `not_a_member` otherwise |
+| `{"type": "ping"}` | Answer `{"type": "pong"}` |
+
+**Events**: `{"type": "event", "event": "<name>", "topic": "user" | "take:<id>" | "list:<id>", "data": {…}}`
+
+| Event | Topic | `data` | Sent to |
+|---|---|---|---|
+| `notification.created` | user | `id, kind, actor, unread_count` | the recipient |
+| `notification.read` | user | `unread_count` | the reader (other devices) |
+| `friend_request.created` / `.accepted` / `.removed` | user | `id, sender, receiver` | both people |
+| `follow.created` / `.removed` | user | `follower, following` | both people |
+| `message.created` | user | `conversation, message, sender` | every member |
+| `message.updated` | user | `conversation, message, sender` (+ `edited`, `deleted`) — edits, deletes, reactions, poll votes, pins | every member |
+| `conversation.updated` | user | `conversation` (+ `left`) — members, title, photo, votes, own settings | members concerned |
+| `conversation.read` | user | `conversation` | the reader only |
+| `typing` | user | `conversation, user, username` | other members |
+| `comment.created` / `.updated` / `.deleted` | take / list | `take` or `list`, `comment, parent` (+ `author`) | subscribers |
+| `comment.voted` | take | `take, comment` | subscribers |
+| `take.voted` | take | `take, kind` (`poll` for poll votes) | subscribers |
+| `take.updated` / `take.deleted` | take | `take` | subscribers |
+| `list.liked` | list | `list, likes` | subscribers |
+| `list.updated` / `list.deleted` | list | `list` | subscribers |
+
+The app should debounce re-fetches: one write can send several events (deleting a message
+also removes its reactions).
+
 ## Content
 
 | Method | Path | Auth | App | Purpose |

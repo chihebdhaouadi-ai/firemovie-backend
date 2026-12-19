@@ -6,6 +6,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from accounts.models import User
+from realtime.signals import push_notification_read
 
 from .models import FriendRequest, Notification
 from .serializers import (
@@ -146,7 +147,8 @@ def notifications(request):
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
 def mark_notifications_read(request):
-    Notification.objects.filter(recipient=request.user, read=False).update(read=True)
+    if Notification.objects.filter(recipient=request.user, read=False).update(read=True):
+        push_notification_read(request.user.pk)
     return Response(status=status.HTTP_204_NO_CONTENT)
 
 
@@ -157,4 +159,5 @@ def mark_notification_read(request, notification_id):
     updated = Notification.objects.filter(recipient=request.user, pk=notification_id).update(read=True)
     if not updated:
         return Response({'detail': 'Not found.', 'code': 'not_found'}, status=status.HTTP_404_NOT_FOUND)
+    push_notification_read(request.user.pk)
     return Response(status=status.HTTP_204_NO_CONTENT)

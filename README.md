@@ -12,7 +12,8 @@ Flutter client: [firemovie](https://github.com/chihebdhaouadi-ai/firemovie).
 
 Python 3.12 (3.11 works locally), Django 5.2, Django REST Framework 3.18 with token auth,
 PostgreSQL in production (SQLite locally), WhiteNoise for static files, optional S3
-(Heroku Bucketeer) for uploaded media, gunicorn on Heroku.
+(Heroku Bucketeer) for uploaded media. Served over ASGI by uvicorn, with Django Channels and Redis
+for realtime WebSocket events (`/ws/`, see `docs/api.md`).
 
 ## Quick start
 
@@ -23,6 +24,9 @@ cp .env.example .env            # fill in what you need; all keys are optional l
 venv/bin/python manage.py migrate
 venv/bin/python manage.py createsuperuser
 venv/bin/python manage.py runserver 127.0.0.1:8000
+# or, with WebSockets (runserver serves HTTP only):
+venv/bin/uvicorn config.asgi:application --host 127.0.0.1 --port 8000 --reload
+# realtime across several workers needs Redis: REDIS_URL=redis://127.0.0.1:6379/0
 ```
 
 - API: `http://127.0.0.1:8000/api/…` (see [docs/api.md](docs/api.md))
