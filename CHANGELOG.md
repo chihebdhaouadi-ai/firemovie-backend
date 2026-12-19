@@ -34,6 +34,8 @@ All notable changes to the FilmSage backend. Format:
 - `PUT /api/movie-lists/<id>/like/` now accepts a heart on your own list.
 
 ### Fixed
+- Realtime sockets no longer crash after 5 s: the Redis read timeout (redis-py 8 default 5 s)
+  now outlasts channels-redis's 5 s blocking wait; `redis` is pinned (#27).
 - A friend request notification no longer sends `friend_request_id` once the
   request is answered, so the app stops offering Accept on accepted requests.
 - Messaging app (`/api/messaging/`): direct chats between friends, groups and

@@ -116,16 +116,9 @@ ASGI_APPLICATION = 'config.asgi.application'
 # sockets held by the same process.
 REDIS_URL = os.environ.get('REDIS_URL', '')
 if REDIS_URL and not RUNNING_TESTS:
-    CHANNEL_LAYERS = {
-        'default': {
-            'BACKEND': 'channels_redis.core.RedisChannelLayer',
-            'CONFIG': {
-                'hosts': [{'address': REDIS_URL, 'socket_connect_timeout': 3}],
-                'capacity': 200,
-                'expiry': 30,
-            },
-        },
-    }
+    from realtime.layers import redis_channel_layer
+
+    CHANNEL_LAYERS = {'default': redis_channel_layer(REDIS_URL)}
 else:
     CHANNEL_LAYERS = {'default': {'BACKEND': 'channels.layers.InMemoryChannelLayer'}}
 

@@ -26,7 +26,7 @@ Read first: `README.md`, `docs/architecture.md`, `docs/api.md`, `docs/tech-debt.
    venv/bin/python manage.py makemigrations --check --dry-run
    venv/bin/python manage.py test
    ```
-   All tests must pass (baseline: 412 passing).
+   All tests must pass (baseline: 413 passing).
 5. Open a PR with the template and `Closes #<issue>`. CI must be green.
 6. Update `docs/api.md` for any endpoint change, `docs/architecture.md` for models,
    settings or integrations, and `CHANGELOG.md` (Unreleased).

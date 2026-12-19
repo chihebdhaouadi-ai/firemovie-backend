@@ -9,6 +9,7 @@ Django==5.2.18
 djangorestframework==3.18.3
 gunicorn==23.0.0
 psycopg[binary]==3.3.6
+redis==8.2.1
 sqlparse==0.6.0
 uvicorn[standard]==0.58.0
 whitenoise==6.9.0
