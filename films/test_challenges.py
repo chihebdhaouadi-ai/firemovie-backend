@@ -88,3 +88,22 @@ class BatmanChallengeTests(APITestCase):
 
     def test_unknown_challenge_is_404(self, _):
         self.assertEqual(self.client.get('/api/challenges/nope/').status_code, 404)
+
+
+@patch('films.challenges.try_stored_film', return_value=None)
+class ChallengeParticipantsTests(APITestCase):
+    def test_counts_everyone_who_joined(self, _):
+        users = [
+            get_user_model().objects.create_user(
+                username=f'fan{i}', email=f'f{i}@w.com', password='pw-12345!',
+            )
+            for i in range(3)
+        ]
+        for user in users[:2]:
+            ChallengeEnrollment.objects.create(user=user, challenge_key='batman')
+        self.client.force_authenticate(users[2])
+        data = self.client.get('/api/challenges/batman/').data
+        self.assertEqual(data['participants'], 2)
+        self.assertEqual(data['recent_joins'], 2)
+        other = self.client.get('/api/challenges/wizarding/').data
+        self.assertEqual((other['participants'], other['recent_joins']), (0, 0))

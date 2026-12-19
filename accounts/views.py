@@ -82,3 +82,11 @@ def profile_view(request):
 def public_profile_view(request, user_id):
     user = get_object_or_404(User, pk=user_id)
     return Response(PublicProfileSerializer(user, context={'request': request}).data)
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def public_profile_content(request, user_id):
+    from .profile_content import profile_content
+
+    user = get_object_or_404(User, pk=user_id)
+    return Response(profile_content(user, request.user, request))
