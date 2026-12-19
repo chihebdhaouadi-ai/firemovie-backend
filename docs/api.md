@@ -18,7 +18,8 @@ Errors from the new endpoints go through `config/exceptions.py` and look like
 | POST | `register` | public | yes | Body `{username, email, password}` → `{token, message, status}` |
 | POST | `login` | public | yes | Body `{email, password}` → `{token, user, message, status}` |
 | GET, PATCH | `profile` | token | yes | Own profile (`id, username, email, balance, bio, avatar, cover, equipped_frame, …`). PATCH multipart `bio`, `avatar`, `cover`, `equipped_frame` (errors `invalid_frame`, `frame_locked`) |
-| GET | `users/<id>` | token | yes | Public profile `{id, username, bio, avatar, cover, equipped_frame}` |
+| GET | `users/<id>` | token | yes | Public profile, including join date, stats and friendship |
+| GET | `users/<id>/content` | token | yes | Public film shelves, movie lists and takes |
 
 ## Lists — `/api/lists/` (current)
 
@@ -42,6 +43,8 @@ Errors from the new endpoints go through `config/exceptions.py` and look like
 
 Watching every film in a challenge unlocks its associated profile frame. Challenge
 progress includes films watched before enrollment.
+Each challenge also carries `participants` (everyone who joined) and `recent_joins`
+(joins in the last 7 days), which the app uses for its Trending filter.
 
 ## Lists — `/api/film/` (legacy, still used by Home)
 

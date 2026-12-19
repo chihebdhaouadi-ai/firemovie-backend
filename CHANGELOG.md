@@ -7,6 +7,8 @@ All notable changes to the FilmSage backend. Format:
 ## [Unreleased]
 
 ### Added
+- Public profile content endpoint for film shelves, lists and takes.
+- Watch challenges carry `participants` and `recent_joins` (last 7 days) for the app's Trending filter.
 - Supabase Storage support through its S3-compatible endpoint for durable Render uploads;
   signed URLs serve private media, while local development and Heroku Bucketeer remain supported.
 - Authenticated `GET /api/movie-lists/explore/`: the 30 newest public lists

@@ -4,7 +4,10 @@ Joining a challenge puts every film you haven't watched on your watchlist.
 Progress is simply how many of the set are on your Watched list, so it counts
 films you watched before joining too.
 """
+from datetime import timedelta
+
 from django.db import transaction
+from django.utils import timezone
 
 from .catalog import try_stored_film
 from .errors import ListRuleError
@@ -52,6 +55,9 @@ CHALLENGES = {
     },
 }
 
+# Window for 'recent_joins' (the Trending filter in the app).
+TRENDING_DAYS = 7
+
 # Frame key -> challenge key, for reputation.progress_for.
 FRAME_CHALLENGES = {spec['frame']: key for key, spec in CHALLENGES.items()}
 
@@ -85,6 +91,8 @@ def challenge_payload(user, key, with_films=True):
     watched = {film_id for film_id, kind in rows if kind == WATCHED}
     queued = {film_id for film_id, kind in rows if kind == WATCHLIST}
     joined = ChallengeEnrollment.objects.filter(user=user, challenge_key=key).exists()
+    enrollments = ChallengeEnrollment.objects.filter(challenge_key=key)
+    week_ago = timezone.now() - timedelta(days=TRENDING_DAYS)
 
     payload = {
         'key': key,
@@ -93,6 +101,10 @@ def challenge_payload(user, key, with_films=True):
         'watched': len(watched),
         'joined': joined,
         'completed': len(watched) == len(ids),
+        # How many people started it, all time and in the last week; the
+        # app sorts its Trending filter by these.
+        'participants': enrollments.count(),
+        'recent_joins': enrollments.filter(joined_at__gte=week_ago).count(),
     }
     if with_films:
         films = []

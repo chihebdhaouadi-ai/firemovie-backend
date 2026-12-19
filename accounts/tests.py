@@ -43,6 +43,7 @@ class PublicProfileTests(APITestCase):
 
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         progress = response.data.pop('progress')
+        self.assertIsNotNone(response.data.pop('date_joined'))
         self.assertEqual(response.data, {
             'id': self.target.id,
             'username': 'target',

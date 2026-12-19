@@ -111,7 +111,7 @@ class UserSerializer(serializers.ModelSerializer):
 class PublicProfileSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
-        fields = ('id', 'username', 'bio', 'avatar', 'cover', 'equipped_frame')
+        fields = ('id', 'username', 'bio', 'avatar', 'cover', 'equipped_frame', 'date_joined')
 
     def to_representation(self, obj):
         data = super().to_representation(obj)
