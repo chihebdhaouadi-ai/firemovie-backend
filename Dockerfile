@@ -15,4 +15,4 @@ RUN DJANGO_SECRET_KEY=build-only-not-a-secret DJANGO_DEBUG=False \
 
 EXPOSE 8000
 
-CMD sh -c "python manage.py migrate --noinput && gunicorn config.wsgi:application --bind 0.0.0.0:${PORT:-8000} --workers 2"
+CMD sh -c "python manage.py migrate --noinput && uvicorn config.asgi:application --host 0.0.0.0 --port ${PORT:-8000} --workers 2 --proxy-headers --forwarded-allow-ips=*"

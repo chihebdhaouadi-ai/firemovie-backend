@@ -16,6 +16,7 @@ settings change.
 | `upcoming` | Staff-entered upcoming films (admin) |
 | `reviews` | Legacy reviews, not used by the current app |
 | `landing` | Marketing landing page and `/join/` redirect to the web app |
+| `realtime` | Django Channels WebSocket endpoint `/ws/` (token auth, per-user and per-object groups) and model signals that broadcast events after commit |
 
 ## Data model
 
@@ -71,10 +72,25 @@ All outbound calls use `urllib` with timeouts and are cached in Django's cache.
 
 **Reddit:** there is no Reddit integration or synchronization in this codebase.
 
+## Realtime (WebSockets)
+
+- Served over ASGI: `uvicorn config.asgi:application --workers 2` (Procfile, Dockerfile).
+  `config/asgi.py` routes HTTP to Django and `/ws/` to `realtime.consumers.RealtimeConsumer`.
+  Sync views still run as before (one at a time per worker, like the old gunicorn sync workers).
+- Channel layer: `channels_redis` when `REDIS_URL` is set (required in production so both
+  workers share groups); the in-memory layer otherwise and always in tests.
+- Groups: `user.<id>` (notifications, friends, follows, inbox, typing) joined after auth;
+  `topic.take.<id>` and `topic.list.<id>` joined on `subscribe`.
+- `realtime/signals.py` listens to `post_save` / `post_delete` of the social, messaging, takes
+  and movielists models and calls `realtime/events.py`, which sends in
+  `transaction.on_commit`. Channel-layer errors are logged and never fail the write.
+  `QuerySet.update()` sends no signal: `social.views` pushes `notification.read` itself.
+- Events carry ids and counts only; the app re-fetches through REST. Protocol in `docs/api.md`.
+
 ## Background work
 
 None. There is no Celery, cron, scheduler or management command. External data is fetched
-on request and cached in `LocMemCache` (per process; with 2 gunicorn workers each has its
+on request and cached in `LocMemCache` (per process; with 2 uvicorn workers each has its
 own cache).
 
 ## Security review (2026-11-16)
