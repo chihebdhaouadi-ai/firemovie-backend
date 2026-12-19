@@ -298,3 +298,16 @@ class ChannelLayerFailureTests(RealtimeTestCase):
                 request = send_friend_request(self.ana, self.ben)
         self.assertIsNotNone(request.pk)
 
+
+
+class RedisLayerConfigTests(TransactionTestCase):
+    def test_read_timeout_outlasts_the_blocking_wait(self):
+        """redis-py 8's default 5 s read timeout equals channels-redis's
+        BZPOPMIN wait, which crashed every idle socket in production."""
+        from channels_redis.core import RedisChannelLayer
+
+        from .layers import REDIS_BLOCKING_WAIT_SECONDS, redis_channel_layer
+
+        host = redis_channel_layer('redis://example:6379')['CONFIG']['hosts'][0]
+        self.assertEqual(RedisChannelLayer.brpop_timeout, REDIS_BLOCKING_WAIT_SECONDS)
+        self.assertGreaterEqual(host['socket_timeout'], 2 * RedisChannelLayer.brpop_timeout)
