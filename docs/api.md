@@ -151,6 +151,11 @@ for new messages; there is no push yet.
 
 ## Realtime — `/ws/` (WebSocket)
 
+> **Off in production (2026-12-20, #33).** The server runs WSGI under gunicorn and
+> `REALTIME_ENABLED` is unset, so no events are sent and the app polls REST. To turn it back
+> on: set `REALTIME_ENABLED=true` and `REDIS_URL`, serve `config.asgi` with uvicorn, and build
+> the app with `--dart-define=REALTIME_ENABLED=true`.
+
 One socket per signed-in app, for **notifications and the inbox only**. Comments, hearts,
 votes, typing and follows are REST only (#31). REST stays the source of truth: events say
 *what changed* (ids and counts) and the app re-fetches it. Events are sent only after the

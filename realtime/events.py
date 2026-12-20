@@ -6,10 +6,12 @@ hears about a row that was rolled back, and a channel-layer failure (Redis
 down) is logged, never raised into the request that made the change.
 """
 
+import functools
 import logging
 
 from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
+from django.conf import settings
 from django.db import transaction
 
 from .groups import user_group
@@ -30,8 +32,22 @@ def _send(group, payload):
         logger.warning('realtime: could not send %s to %s', payload.get('event'), group, exc_info=True)
 
 
+def realtime_only(handler):
+    """Skips a signal handler (and the queries it makes) while realtime is off."""
+
+    @functools.wraps(handler)
+    def wrapper(*args, **kwargs):
+        if settings.REALTIME_ENABLED:
+            return handler(*args, **kwargs)
+        return None
+
+    return wrapper
+
+
 def push_to_users(user_ids, event, data):
     """Sends ``event`` to every socket of each user, after the commit."""
+    if not settings.REALTIME_ENABLED:
+        return
     ids = sorted({int(user_id) for user_id in user_ids if user_id})
     if not ids:
         return

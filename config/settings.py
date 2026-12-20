@@ -117,7 +117,10 @@ HTTP_CONCURRENCY = int(os.environ.get('HTTP_CONCURRENCY', '4'))
 # shares one channel layer; without it (local dev, tests) events only reach
 # sockets held by the same process.
 REDIS_URL = os.environ.get('REDIS_URL', '')
-if REDIS_URL and not RUNNING_TESTS:
+# Off unless set: writes broadcast nothing and Redis is unused (#33). Turning it
+# back on also needs ASGI (uvicorn) and an app built with REALTIME_ENABLED=true.
+REALTIME_ENABLED = os.environ.get('REALTIME_ENABLED', 'False').lower() in ('true', '1')
+if REALTIME_ENABLED and REDIS_URL and not RUNNING_TESTS:
     from realtime.layers import redis_channel_layer
 
     CHANNEL_LAYERS = {'default': redis_channel_layer(REDIS_URL)}

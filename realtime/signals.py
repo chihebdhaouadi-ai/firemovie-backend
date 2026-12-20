@@ -21,13 +21,14 @@ from messaging.models import PollVote as MessagePollVote
 from messaging.models import Reaction as MessageReaction
 from social.models import FriendRequest, Notification
 
-from .events import push_to_users
+from .events import push_to_users, realtime_only
 
 
 def unread_notifications(user_id):
     return Notification.objects.filter(recipient_id=user_id, read=False).count()
 
 
+@realtime_only
 def push_notification_read(user_id):
     """For writes done with ``update()``: the user's other devices clear their badge."""
     push_to_users([user_id], 'notification.read', {'unread_count': unread_notifications(user_id)})
@@ -37,6 +38,7 @@ def push_notification_read(user_id):
 
 
 @receiver(post_save, sender=Notification, dispatch_uid='realtime_notification_saved')
+@realtime_only
 def notification_saved(sender, instance, created, **kwargs):
     if created:
         push_to_users([instance.recipient_id], 'notification.created', {
@@ -50,6 +52,7 @@ def notification_saved(sender, instance, created, **kwargs):
 
 
 @receiver(post_save, sender=FriendRequest, dispatch_uid='realtime_friend_request_saved')
+@realtime_only
 def friend_request_saved(sender, instance, created, **kwargs):
     data = {'id': instance.pk, 'sender': instance.sender_id, 'receiver': instance.receiver_id}
     if created:
@@ -59,6 +62,7 @@ def friend_request_saved(sender, instance, created, **kwargs):
 
 
 @receiver(post_delete, sender=FriendRequest, dispatch_uid='realtime_friend_request_deleted')
+@realtime_only
 def friend_request_deleted(sender, instance, **kwargs):
     push_to_users([instance.sender_id, instance.receiver_id], 'friend_request.removed', {
         'id': instance.pk, 'sender': instance.sender_id, 'receiver': instance.receiver_id,
@@ -75,6 +79,7 @@ def _members(conversation_id):
 
 
 @receiver(post_save, sender=Message, dispatch_uid='realtime_message_saved')
+@realtime_only
 def message_saved(sender, instance, created, **kwargs):
     data = {
         'conversation': instance.conversation_id,
@@ -89,6 +94,7 @@ def message_saved(sender, instance, created, **kwargs):
 
 
 @receiver(post_delete, sender=Message, dispatch_uid='realtime_message_deleted')
+@realtime_only
 def message_deleted(sender, instance, **kwargs):
     push_to_users(_members(instance.conversation_id), 'message.updated', {
         'conversation': instance.conversation_id,
@@ -111,6 +117,7 @@ def _message_changed(message_id):
 @receiver(post_delete, sender=MessageReaction, dispatch_uid='realtime_message_reaction_deleted')
 @receiver(post_save, sender=MessagePollVote, dispatch_uid='realtime_message_poll_saved')
 @receiver(post_delete, sender=MessagePollVote, dispatch_uid='realtime_message_poll_deleted')
+@realtime_only
 def message_detail_changed(sender, instance, **kwargs):
     _message_changed(instance.message_id)
 
@@ -122,6 +129,7 @@ READ_FIELDS = frozenset({'last_read_at', 'marked_unread'})
 
 
 @receiver(post_save, sender=Membership, dispatch_uid='realtime_membership_saved')
+@realtime_only
 def membership_saved(sender, instance, created, update_fields=None, **kwargs):
     data = {'conversation': instance.conversation_id}
     if created:
@@ -134,6 +142,7 @@ def membership_saved(sender, instance, created, update_fields=None, **kwargs):
 
 
 @receiver(post_delete, sender=Membership, dispatch_uid='realtime_membership_deleted')
+@realtime_only
 def membership_deleted(sender, instance, **kwargs):
     push_to_users(
         [instance.user_id, *_members(instance.conversation_id)],
@@ -143,6 +152,7 @@ def membership_deleted(sender, instance, **kwargs):
 
 
 @receiver(post_save, sender=Conversation, dispatch_uid='realtime_conversation_saved')
+@realtime_only
 def conversation_saved(sender, instance, created, **kwargs):
     if not created:
         push_to_users(_members(instance.pk), 'conversation.updated', {'conversation': instance.pk})
@@ -150,6 +160,7 @@ def conversation_saved(sender, instance, created, **kwargs):
 
 @receiver(post_save, sender=GroupVote, dispatch_uid='realtime_group_vote_saved')
 @receiver(post_delete, sender=GroupVote, dispatch_uid='realtime_group_vote_deleted')
+@realtime_only
 def group_vote_changed(sender, instance, **kwargs):
     push_to_users(_members(instance.conversation_id), 'conversation.updated', {
         'conversation': instance.conversation_id,
@@ -157,6 +168,7 @@ def group_vote_changed(sender, instance, **kwargs):
 
 
 @receiver(post_save, sender=Ballot, dispatch_uid='realtime_ballot_saved')
+@realtime_only
 def ballot_saved(sender, instance, **kwargs):
     conversation_id = GroupVote.objects.filter(pk=instance.vote_id).values_list(
         'conversation_id', flat=True,
