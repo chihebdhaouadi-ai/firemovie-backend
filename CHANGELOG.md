@@ -29,6 +29,9 @@ All notable changes to the FilmSage backend. Format:
   `image_url`, `is_writer` and `is_mine`. Migration `movielists.0003`.
 
 ### Changed
+- Realtime covers notifications, friend requests and the inbox only. The `take:` / `list:`
+  topics, comment/heart/vote events, `follow.*` events and the `typing` relay are removed;
+  those frames now get `unknown_type` (#31).
 - The server runs as ASGI under uvicorn (`config.asgi`, Procfile and Dockerfile) so it can hold
   WebSockets; production needs `REDIS_URL` (#25).
 - `PUT /api/movie-lists/<id>/like/` now accepts a heart on your own list.
