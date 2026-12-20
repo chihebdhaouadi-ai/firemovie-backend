@@ -13,7 +13,11 @@ def _seed_test_accounts(sender, **kwargs):
         return
     from django.core.management import call_command
 
+    # The seed knows both the old and new usernames, so it never makes a
+    # second set; the rename then names them and sets their avatars, and the
+    # debates look the accounts up by their new names.
     call_command('seed_test_accounts')
+    call_command('rename_test_accounts')
     call_command('seed_test_conversations')
 
 

@@ -24,12 +24,9 @@ from takes.services import set_vote
 
 User = get_user_model()
 
-PEOPLE = {
-    'maya': 'test_maya',
-    'omar': 'test_omar',
-    'lena': 'test_lena',
-    'jules': 'test_jules',
-}
+from .rename_test_accounts import DEMO_ACCOUNTS
+
+PEOPLE = {key: new for key, (_old, new, _name, _bio) in DEMO_ACCOUNTS.items()}
 
 # The first line of every debate opens with this, so a rerun can tell the
 # debates are already in. Readers see a normal comment.

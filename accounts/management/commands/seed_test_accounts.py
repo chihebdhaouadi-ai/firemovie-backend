@@ -1,20 +1,20 @@
-"""Four clearly marked test accounts that post and talk to each other, so the
-app has something to show: takes, questions, discussions, hot takes, polls,
-scenes and lists (about 60 posts), with comments and replies, hearts, poll
-votes, friendships, follows, direct chats and a group chat.
+"""Four demo accounts that post and talk to each other, so the app has
+something to show: takes, questions, discussions, hot takes, polls, scenes
+and lists (about 60 posts), with comments and replies, hearts, poll votes,
+friendships, follows, direct chats and a group chat.
 
 The accounts are only ever made here, never through sign-up. Their passwords
 are unusable: nobody can sign in as them until someone sets a password from
-the Django admin. Their usernames start with ``test_`` and their bios say
-they are test accounts.
+the Django admin. Their bios end in "Demo account." Names, bios and avatars
+come from rename_test_accounts.
 
     python manage.py seed_test_accounts           # once; does nothing if they exist
     python manage.py seed_test_accounts --reset   # deletes them (and all they made) first
     python manage.py seed_test_accounts --remove  # deletes them and stops
 
 On a host without a shell (Render's free plan), set SEED_TEST_ACCOUNTS=1 on
-the service: the start command's ``--if-env`` run then seeds once on the next
-deploy. Unset it afterwards.
+the service: the start command's migrate then seeds once on the next
+deploy (see accounts/apps.py). Unset it afterwards.
 """
 
 import os
@@ -31,6 +31,7 @@ from films.models import Film
 from messaging.models import Conversation, Membership, Message
 from movielists.models import MovieList, MovieListComment, MovieListItem, MovieListLike
 from social.models import Follow, FriendRequest
+from .rename_test_accounts import DEMO_ACCOUNTS, GROUP_DESCRIPTION, GROUP_TITLE
 from takes.models import (
     FilmReaction,
     PollOption,
@@ -44,14 +45,14 @@ from takes.models import (
 User = get_user_model()
 
 ENV_FLAG = 'SEED_TEST_ACCOUNTS'
-PREFIX = 'test_'
 
-ACCOUNTS = [
-    ('test_maya', 'Maya', 'Test account · slow cinema, A24 and anything with Tilda Swinton.'),
-    ('test_omar', 'Omar', 'Test account · crime epics, Scorsese, Mann. Will defend Heat forever.'),
-    ('test_lena', 'Lena', 'Test account · animation, Studio Ghibli and big emotional sci-fi.'),
-    ('test_jules', 'Jules', 'Test account · hot takes, superhero films and late-night rewatches.'),
-]
+# key: (username, display name, bio), as rename_test_accounts leaves them.
+ACCOUNTS = {
+    key: (new, name, bio) for key, (_old, new, name, bio) in DEMO_ACCOUNTS.items()
+}
+# Usernames the accounts had before rename_test_accounts, so a run after the
+# rename never makes a second set.
+OLD_USERNAMES = [old for old, _new, _name, _bio in DEMO_ACCOUNTS.values()]
 
 # imdb id, title, year: well-known films, so posters and pages exist.
 FILMS = {
@@ -231,7 +232,6 @@ DIRECT = [
     ]),
 ]
 
-GROUP_TITLE = 'Friday movie night (test)'
 GROUP = [
     ('lena', 'Movie night this Friday. Ideas?'),
     ('omar', 'Heat. It is three hours, so we start early.'),
@@ -259,7 +259,9 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         if options['if_env'] and os.environ.get(ENV_FLAG) != '1':
             return
-        existing = User.objects.filter(username__in=[name for name, _, _ in ACCOUNTS])
+        existing = User.objects.filter(
+            username__in=[name for name, _, _ in ACCOUNTS.values()] + OLD_USERNAMES,
+        )
         if options['remove'] or options['reset']:
             count = existing.count()
             existing.delete()
@@ -297,7 +299,7 @@ class Command(BaseCommand):
 
     def _seed(self):
         self.users = {}
-        for username, first_name, bio in ACCOUNTS:
+        for key, (username, first_name, bio) in ACCOUNTS.items():
             user = User(
                 username=username,
                 first_name=first_name,
@@ -306,7 +308,7 @@ class Command(BaseCommand):
             )
             user.set_unusable_password()
             user.save()
-            self.users[username.removeprefix(PREFIX)] = user
+            self.users[key] = user
         self.films = {key: self._film(key) for key in FILMS}
 
         self._friendships()
@@ -449,7 +451,7 @@ class Command(BaseCommand):
         members = list(self.users.values())
         group = Conversation.objects.create(
             kind=Conversation.Kind.GROUP, title=GROUP_TITLE,
-            description='A test group made by the seed command.', created_by=self.users['lena'],
+            description=GROUP_DESCRIPTION, created_by=self.users['lena'],
         )
         Membership.objects.bulk_create([Membership(conversation=group, user=user) for user in members])
         self._messages(group, GROUP, days_ago=1)
