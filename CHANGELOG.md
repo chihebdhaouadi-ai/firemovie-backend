@@ -29,6 +29,9 @@ All notable changes to the FilmSage backend. Format:
   `image_url`, `is_writer` and `is_mine`. Migration `movielists.0003`.
 
 ### Changed
+- Realtime is off by default (`REALTIME_ENABLED`, #33): no events are sent and Redis is unused.
+  Production goes back to gunicorn (WSGI) and the app polls REST; Procfile and Dockerfile use
+  gunicorn again.
 - Realtime covers notifications, friend requests and the inbox only. The `take:` / `list:`
   topics, comment/heart/vote events, `follow.*` events and the `typing` relay are removed;
   those frames now get `unknown_type` (#31).

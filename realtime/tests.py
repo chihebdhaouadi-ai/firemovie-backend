@@ -13,7 +13,7 @@ from channels.routing import URLRouter
 from channels.testing import WebsocketCommunicator
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.test import TransactionTestCase
+from django.test import TransactionTestCase, override_settings
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APIClient
 
@@ -32,6 +32,7 @@ def befriend(a, b):
     accept_friend_request(send_friend_request(a, b))
 
 
+@override_settings(REALTIME_ENABLED=True)
 class RealtimeTestCase(TransactionTestCase):
     def setUp(self):
         async_to_sync(get_channel_layer().flush)()
@@ -226,6 +227,15 @@ class RestOnlyTests(RealtimeTestCase):
         )
         ana = await self.connect(self.ana)
         await sync_to_async(TakeComment.objects.create)(take=take, author=self.ben, body='Nice')
+        self.assertEqual(await self.events(ana), [])
+        await ana.disconnect()
+
+
+@override_settings(REALTIME_ENABLED=False)
+class RealtimeOffTests(RealtimeTestCase):
+    async def test_writes_send_nothing_while_off(self):
+        ana = await self.connect(self.ana)
+        await sync_to_async(send_friend_request)(self.ben, self.ana)
         self.assertEqual(await self.events(ana), [])
         await ana.disconnect()
 

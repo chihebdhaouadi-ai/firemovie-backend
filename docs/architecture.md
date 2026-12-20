@@ -74,6 +74,10 @@ All outbound calls use `urllib` with timeouts and are cached in Django's cache.
 
 ## Realtime (WebSockets)
 
+- **Off by default (#33).** `REALTIME_ENABLED` (env, default false) gates every broadcast and
+  signal handler (`realtime.events.realtime_only`), and the Redis layer is used only when it is
+  on. Production runs WSGI under gunicorn again (uvicorn ran the 512 MB instance out of
+  memory). Everything below applies when it is turned on.
 - Served over ASGI: `uvicorn config.asgi:application --workers 2` (Procfile, Dockerfile).
   `config/asgi.py` routes HTTP to Django and `/ws/` to `realtime.consumers.RealtimeConsumer`.
   Sync views still run as before (one at a time per worker, like the old gunicorn sync workers).
