@@ -77,9 +77,12 @@ All outbound calls use `urllib` with timeouts and are cached in Django's cache.
 - Served over ASGI: `uvicorn config.asgi:application --workers 2` (Procfile, Dockerfile).
   `config/asgi.py` routes HTTP to Django and `/ws/` to `realtime.consumers.RealtimeConsumer`.
   Sync views still run as before (one at a time per worker, like the old gunicorn sync workers).
-- Memory on the 512 MB Render instance: views run on helper threads under ASGI, and glibc's
-  per-thread malloc arenas made memory step up after request bursts until the instance was
-  OOM-killed (#29). Render sets `MALLOC_ARENA_MAX=2`, and uvicorn's env options
+- Memory on the 512 MB Render instance (#29): Django's ASGI handler gives every request its
+  own thread, so a burst from the app ran dozens of views at once, each with its own database
+  connection, and the instance was OOM-killed. `realtime.http_limit.HttpConcurrencyLimit`
+  (wired in `config/asgi.py`) lets at most `HTTP_CONCURRENCY` (default 4) HTTP requests run
+  per worker; the rest wait. WebSockets are not limited. `DB_CONN_MAX_AGE` defaults to 0
+  because a kept-open connection on a per-request thread is never reused. In addition Render sets `MALLOC_ARENA_MAX=2`, and uvicorn's env options
   (`UVICORN_LIMIT_MAX_REQUESTS=1000`, `UVICORN_LIMIT_MAX_REQUESTS_JITTER=200`,
   `UVICORN_TIMEOUT_GRACEFUL_SHUTDOWN=10`) recycle each worker after about 1000 requests;
   uvicorn's supervisor starts a fresh one and clients reconnect.

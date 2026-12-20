@@ -311,3 +311,44 @@ class RedisLayerConfigTests(TransactionTestCase):
         host = redis_channel_layer('redis://example:6379')['CONFIG']['hosts'][0]
         self.assertEqual(RedisChannelLayer.brpop_timeout, REDIS_BLOCKING_WAIT_SECONDS)
         self.assertGreaterEqual(host['socket_timeout'], 2 * RedisChannelLayer.brpop_timeout)
+
+
+class HttpConcurrencyLimitTests(TransactionTestCase):
+    async def test_caps_parallel_http_requests_and_queues_the_rest(self):
+        import asyncio
+
+        from .http_limit import HttpConcurrencyLimit
+
+        running = 0
+        peak = 0
+
+        async def app(scope, receive, send):
+            nonlocal running, peak
+            running += 1
+            peak = max(peak, running)
+            await asyncio.sleep(0.01)
+            running -= 1
+
+        limited = HttpConcurrencyLimit(app, 3)
+        await asyncio.gather(*(limited({'type': 'http'}, None, None) for _ in range(12)))
+        self.assertEqual(peak, 3)
+        self.assertEqual(running, 0)
+
+    async def test_websockets_are_not_limited(self):
+        import asyncio
+
+        from .http_limit import HttpConcurrencyLimit
+
+        running = 0
+        peak = 0
+
+        async def app(scope, receive, send):
+            nonlocal running, peak
+            running += 1
+            peak = max(peak, running)
+            await asyncio.sleep(0.01)
+            running -= 1
+
+        limited = HttpConcurrencyLimit(app, 1)
+        await asyncio.gather(*(limited({'type': 'websocket'}, None, None) for _ in range(5)))
+        self.assertEqual(peak, 5)

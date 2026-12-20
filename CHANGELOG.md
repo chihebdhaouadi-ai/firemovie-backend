@@ -34,8 +34,9 @@ All notable changes to the FilmSage backend. Format:
 - `PUT /api/movie-lists/<id>/like/` now accepts a heart on your own list.
 
 ### Fixed
-- Render instance no longer runs out of memory under uvicorn: `MALLOC_ARENA_MAX=2` and worker
-  recycling every ~1000 requests (#29).
+- Render instance no longer runs out of memory under uvicorn: at most 4 HTTP requests run at once
+  per worker (the rest queue), database connections close after each request, plus
+  `MALLOC_ARENA_MAX=2` and worker recycling every ~1000 requests (#29).
 - Realtime sockets no longer crash after 5 s: the Redis read timeout (redis-py 8 default 5 s)
   now outlasts channels-redis's 5 s blocking wait; `redis` is pinned (#27).
 - A friend request notification no longer sends `friend_request_id` once the

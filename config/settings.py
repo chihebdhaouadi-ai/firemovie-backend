@@ -110,6 +110,8 @@ TEMPLATES = [
 WSGI_APPLICATION = 'config.wsgi.application'
 # Served by uvicorn (see Procfile): HTTP through Django, WebSockets through Channels.
 ASGI_APPLICATION = 'config.asgi.application'
+# HTTP requests one ASGI worker runs at the same time; the rest wait (#29).
+HTTP_CONCURRENCY = int(os.environ.get('HTTP_CONCURRENCY', '4'))
 
 # Realtime events (Django Channels). With REDIS_URL every worker and instance
 # shares one channel layer; without it (local dev, tests) events only reach
@@ -125,7 +127,9 @@ else:
 DATABASES = {
     'default': dj_database_url.config(
         default=f"sqlite:///{BASE_DIR / 'db.sqlite3'}",
-        conn_max_age=600,
+        # Under ASGI every request runs on a fresh thread, so a kept-open
+        # connection is never reused and only leaks (#29). Close per request.
+        conn_max_age=int(os.environ.get('DB_CONN_MAX_AGE', '0')),
         ssl_require=not DEBUG,
     )
 }

@@ -15,11 +15,15 @@ django_asgi_app = get_asgi_application()
 
 from channels.routing import ProtocolTypeRouter, URLRouter  # noqa: E402
 
+from django.conf import settings  # noqa: E402
+
+from realtime.http_limit import HttpConcurrencyLimit  # noqa: E402
 from realtime.routing import websocket_urlpatterns  # noqa: E402
 
 # No origin check: sockets authenticate with the DRF token in their first
 # frame, not with cookies, so another site cannot ride a visitor's session.
 application = ProtocolTypeRouter({
-    'http': django_asgi_app,
+    # At most HTTP_CONCURRENCY views at once per worker; the rest queue (#29).
+    'http': HttpConcurrencyLimit(django_asgi_app, settings.HTTP_CONCURRENCY),
     'websocket': URLRouter(websocket_urlpatterns),
 })
