@@ -18,10 +18,9 @@ from rest_framework.authtoken.models import Token
 from rest_framework.test import APIClient
 
 from messaging import services as messaging
-from movielists.models import MovieList, MovieListLike
 from social.models import Notification
 from social.services import accept_friend_request, send_friend_request
-from takes.models import Take, TakeComment, TakeVote
+from takes.models import Take, TakeComment
 
 from .consumers import CLOSE_AUTH_TIMEOUT, CLOSE_UNAUTHORIZED, RealtimeConsumer
 from .routing import websocket_urlpatterns
@@ -72,6 +71,14 @@ class AuthTests(RealtimeTestCase):
         self.assertEqual(await socket.receive_json_from(), {'type': 'pong'})
         await socket.disconnect()
 
+    async def test_removed_frames_are_unknown(self):
+        """Topics and typing are REST only now (#31)."""
+        socket = await self.connect(self.ana)
+        for frame in ({'type': 'subscribe', 'topic': 'take:1'}, {'type': 'typing', 'conversation': 1}):
+            await socket.send_json_to(frame)
+            self.assertEqual(await socket.receive_json_from(), {'type': 'error', 'code': 'unknown_type'})
+        await socket.disconnect()
+
     async def test_invalid_token_closes_4401(self):
         socket = WebsocketCommunicator(application, '/ws/')
         await socket.connect()
@@ -114,7 +121,7 @@ class SocialEventTests(RealtimeTestCase):
         frames = await self.events(ben)
         names = [frame['event'] for frame in frames]
         self.assertIn('friend_request.created', names)
-        self.assertIn('follow.created', names)
+        self.assertNotIn('follow.created', names)
         notification = next(frame for frame in frames if frame['event'] == 'notification.created')
         self.assertEqual(notification['topic'], 'user')
         self.assertEqual(notification['data']['kind'], 'friend_request')
@@ -211,82 +218,15 @@ class InboxEventTests(RealtimeTestCase):
         await ana.disconnect()
         await ben.disconnect()
 
-    async def test_typing_goes_to_the_other_member(self):
+
+class RestOnlyTests(RealtimeTestCase):
+    async def test_comments_send_nothing(self):
+        take = await sync_to_async(Take.objects.create)(
+            film_id='tt0111161', author=self.ana, body='A topic', tag='discussion',
+        )
         ana = await self.connect(self.ana)
-        ben = await self.connect(self.ben)
-        await ana.send_json_to({'type': 'typing', 'conversation': self.chat.pk})
-        frame = await self.next_event(ben, 'typing')
-        self.assertEqual(frame['data'], {'conversation': self.chat.pk, 'user': self.ana.pk, 'username': 'ana'})
+        await sync_to_async(TakeComment.objects.create)(take=take, author=self.ben, body='Nice')
         self.assertEqual(await self.events(ana), [])
-        # A second frame right away is throttled.
-        await ana.send_json_to({'type': 'typing', 'conversation': self.chat.pk})
-        self.assertTrue(await ben.receive_nothing(timeout=0.2))
-        await ana.disconnect()
-        await ben.disconnect()
-
-    async def test_typing_in_someone_elses_chat_is_refused(self):
-        zed = await self.connect(self.zed)
-        ben = await self.connect(self.ben)
-        await zed.send_json_to({'type': 'typing', 'conversation': self.chat.pk})
-        self.assertEqual(await zed.receive_json_from(), {'type': 'error', 'code': 'not_a_member'})
-        self.assertTrue(await ben.receive_nothing(timeout=0.2))
-        await zed.disconnect()
-        await ben.disconnect()
-
-
-class ThreadEventTests(RealtimeTestCase):
-    def setUp(self):
-        super().setUp()
-        self.take = Take.objects.create(film_id='tt0111161', author=self.ana, body='A topic', tag='discussion')
-        self.movie_list = MovieList.objects.create(owner=self.ana, name='Heists')
-
-    async def subscribe(self, socket, topic):
-        await socket.send_json_to({'type': 'subscribe', 'topic': topic})
-        self.assertEqual(await socket.receive_json_from(), {'type': 'subscribed', 'topic': topic})
-
-    async def test_comment_reaches_subscribers_only(self):
-        ana = await self.connect(self.ana)
-        zed = await self.connect(self.zed)
-        topic = f'take:{self.take.pk}'
-        await self.subscribe(ana, topic)
-        comment = await sync_to_async(TakeComment.objects.create)(take=self.take, author=self.ben, body='Nice')
-
-        frame = await self.next_event(ana, 'comment.created')
-        self.assertEqual(frame['topic'], topic)
-        self.assertEqual(frame['data'], {
-            'take': self.take.pk, 'comment': comment.pk, 'parent': None, 'author': self.ben.pk,
-        })
-        self.assertEqual(await self.events(zed), [])
-
-        await ana.send_json_to({'type': 'unsubscribe', 'topic': topic})
-        self.assertEqual(await ana.receive_json_from(), {'type': 'unsubscribed', 'topic': topic})
-        await sync_to_async(comment.delete)()
-        self.assertTrue(await ana.receive_nothing(timeout=0.2))
-        await ana.disconnect()
-        await zed.disconnect()
-
-    async def test_heart_on_take_is_pushed(self):
-        ben = await self.connect(self.ben)
-        await self.subscribe(ben, f'take:{self.take.pk}')
-        await sync_to_async(TakeVote.objects.create)(take=self.take, user=self.zed, kind='like')
-        frame = await self.next_event(ben, 'take.voted')
-        self.assertEqual(frame['data'], {'take': self.take.pk, 'kind': 'like'})
-        await ben.disconnect()
-
-    async def test_list_heart_sends_the_count(self):
-        ben = await self.connect(self.ben)
-        await self.subscribe(ben, f'list:{self.movie_list.pk}')
-        await sync_to_async(MovieListLike.objects.create)(movie_list=self.movie_list, user=self.zed)
-        frame = await self.next_event(ben, 'list.liked')
-        self.assertEqual(frame['data'], {'list': self.movie_list.pk, 'likes': 1})
-        await ben.disconnect()
-
-    async def test_bad_topics_are_refused(self):
-        ana = await self.connect(self.ana)
-        await ana.send_json_to({'type': 'subscribe', 'topic': 'user:1'})
-        self.assertEqual((await ana.receive_json_from())['code'], 'invalid_topic')
-        await ana.send_json_to({'type': 'subscribe', 'topic': 'take:999999'})
-        self.assertEqual((await ana.receive_json_from())['code'], 'not_found')
         await ana.disconnect()
 
 

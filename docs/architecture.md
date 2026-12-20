@@ -16,7 +16,7 @@ settings change.
 | `upcoming` | Staff-entered upcoming films (admin) |
 | `reviews` | Legacy reviews, not used by the current app |
 | `landing` | Marketing landing page and `/join/` redirect to the web app |
-| `realtime` | Django Channels WebSocket endpoint `/ws/` (token auth, per-user and per-object groups) and model signals that broadcast events after commit |
+| `realtime` | Django Channels WebSocket endpoint `/ws/` (token auth, one group per user) and model signals that broadcast notification and inbox events after commit |
 
 ## Data model
 
@@ -88,10 +88,10 @@ All outbound calls use `urllib` with timeouts and are cached in Django's cache.
   uvicorn's supervisor starts a fresh one and clients reconnect.
 - Channel layer: `channels_redis` when `REDIS_URL` is set (required in production so both
   workers share groups); the in-memory layer otherwise and always in tests.
-- Groups: `user.<id>` (notifications, friends, follows, inbox, typing) joined after auth;
-  `topic.take.<id>` and `topic.list.<id>` joined on `subscribe`.
-- `realtime/signals.py` listens to `post_save` / `post_delete` of the social, messaging, takes
-  and movielists models and calls `realtime/events.py`, which sends in
+- Scope (#31): notifications, friend requests and the inbox only. Comments, hearts, votes,
+  typing and follows are REST only. One group per user, `user.<id>`, joined after auth.
+- `realtime/signals.py` listens to `post_save` / `post_delete` of the social and messaging
+  models and calls `realtime/events.py`, which sends in
   `transaction.on_commit`. Channel-layer errors are logged and never fail the write.
   `QuerySet.update()` sends no signal: `social.views` pushes `notification.read` itself.
 - Events carry ids and counts only; the app re-fetches through REST. Protocol in `docs/api.md`.

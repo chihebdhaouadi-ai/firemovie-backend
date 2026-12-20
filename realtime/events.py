@@ -12,7 +12,7 @@ from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
 from django.db import transaction
 
-from .groups import topic_group, user_group
+from .groups import user_group
 
 logger = logging.getLogger(__name__)
 
@@ -43,9 +43,3 @@ def push_to_users(user_ids, event, data):
 
     transaction.on_commit(send)
 
-
-def push_to_topic(topic, event, data):
-    """Sends ``event`` to the sockets subscribed to ``topic``, after the commit."""
-    group = topic_group(topic)
-    payload = {'type': 'event', 'event': event, 'topic': topic, 'data': data}
-    transaction.on_commit(lambda: _send(group, payload))
