@@ -1,8 +1,10 @@
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers, status
-from rest_framework.decorators import api_view
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.permissions import IsAuthenticatedOrReadOnly
 from rest_framework.response import Response
 
+from config.feed_pages import before_param
 from films.movie_source import IMDB_ID_PATTERN
 from takes.errors import TakeError
 from takes.views import MAX_TOPIC_IMAGE_BYTES, TOPIC_IMAGE_TYPES
@@ -114,14 +116,16 @@ def friends_lists(request):
 
 
 @api_view(['GET'])
+@permission_classes([IsAuthenticatedOrReadOnly])
 def explore_lists(request):
     """Recent public lists across the community."""
     return Response({
-        'data': [services.list_item(item, request.user, request) for item in services.explore_lists(request.user)],
+        'data': [services.list_item(item, request.user, request) for item in services.explore_lists(request.user, before_param(request))],
     })
 
 
 @api_view(['GET', 'PATCH', 'DELETE'])
+@permission_classes([IsAuthenticatedOrReadOnly])
 def list_detail(request, list_id):
     movie_list = _find(list_id, request.user)
     if request.method == 'DELETE':
@@ -181,6 +185,7 @@ def saved_lists(request):
 
 
 @api_view(['GET', 'POST'])
+@permission_classes([IsAuthenticatedOrReadOnly])
 def comments(request, list_id):
     movie_list = get_object_or_404(MovieList, pk=list_id)
     if request.method == 'POST':

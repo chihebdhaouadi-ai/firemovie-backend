@@ -75,6 +75,14 @@ class PublicProfileTests(APITestCase):
 
 
 class RegisterTokenTests(APITestCase):
+    def test_a_username_cannot_be_an_email_address(self):
+        response = self.client.post('/api/account/register', {
+            'username': 'dana@example.com', 'email': 'dana@example.com', 'password': 'pw-12345',
+        })
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('username', response.data['message'])
+        self.assertFalse(User.objects.filter(email='dana@example.com').exists())
+
     def test_register_returns_a_token_that_authenticates(self):
         response = self.client.post('/api/account/register', {
             'username': 'newbie',

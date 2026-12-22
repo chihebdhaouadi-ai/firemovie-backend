@@ -7,6 +7,11 @@ All notable changes to the FilmSage backend. Format:
 ## [Unreleased]
 
 ### Added
+- Guests can read takes, films and public lists without an account (#36); film reads have a
+  rate limit for them (`GUEST_FILMS_RATE`). Usernames that are email addresses are shortened
+  for guests and refused for new accounts.
+- Explore pages (#35): `GET /api/takes/explore/` and `GET /api/movie-lists/explore/` take `before`
+  (an id) for older items, and takes also `tag`. Without them the responses are unchanged.
 - Realtime updates over WebSockets (`/ws/`, Django Channels + `channels-redis`): notifications,
   friend and follow requests, chat (new messages, edits, deletes, reactions, read state,
   typing) and comment threads / hearts on takes, topics and movie lists. Token auth in the

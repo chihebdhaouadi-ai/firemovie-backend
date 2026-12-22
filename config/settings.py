@@ -146,6 +146,10 @@ REST_FRAMEWORK = {
         'rest_framework.permissions.IsAuthenticated',
     ],
     'EXCEPTION_HANDLER': 'config.exceptions.api_exception_handler',
+    # Film reads by people without an account, per address (config/guests.py).
+    'DEFAULT_THROTTLE_RATES': {
+        'guest_films': os.environ.get('GUEST_FILMS_RATE', '60/min'),
+    },
 }
 
 RAPIDAPI_KEY = os.environ.get('RAPIDAPI_KEY', '')
