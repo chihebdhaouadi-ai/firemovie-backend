@@ -24,6 +24,24 @@ class Film(models.Model):
         return f'{self.imdb_id} {self.title}'
 
 
+class Person(models.Model):
+    """Someone who makes films, kept so topics can be about them."""
+
+    imdb_id = models.CharField(max_length=20, unique=True)
+    name = models.CharField(max_length=200)
+    # What they are best known as, such as Director or Actor.
+    job = models.CharField(max_length=60, blank=True, default='')
+    photo_url = models.CharField(max_length=500, blank=True, default='')
+    # IMDb was asked for their photo, so nobody is looked up twice.
+    photo_checked = models.BooleanField(default=False)
+
+    class Meta:
+        db_table = 'people'
+
+    def __str__(self):
+        return self.name
+
+
 class FilmEntry(models.Model):
     class ListType(models.TextChoices):
         TOP_5 = 'top_5', 'Top 5'

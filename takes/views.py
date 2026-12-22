@@ -28,6 +28,18 @@ MAX_TOPIC_IMAGE_BYTES = 5 * 1024 * 1024
 TOPIC_IMAGE_TYPES = {'image/jpeg', 'image/png', 'image/webp'}
 
 
+# Just under what the storage takes in one file.
+MAX_TOPIC_VIDEO_BYTES = 50 * 1000 * 1000
+# By name and by first bytes: the name alone could hide anything.
+TOPIC_VIDEO_EXTENSIONS = ('.mp4', '.mov', '.m4v', '.webm')
+
+
+def _looks_like_video(file):
+    head = file.read(12)
+    file.seek(0)
+    return head[4:8] in (b'ftyp', b'moov', b'mdat', b'wide', b'free', b'skip') or head[:4] == b'\x1aE\xdf\xa3'
+
+
 MAX_POLL_OPTIONS = 4
 MIN_POLL_OPTIONS = 2
 
@@ -37,7 +49,9 @@ class TopicSerializer(serializers.Serializer):
     body = serializers.CharField(max_length=280, trim_whitespace=True)
     tag = serializers.ChoiceField(choices=[Tag.QUESTION, Tag.DISCUSSION, Tag.HOT_TAKE, Tag.POLL, Tag.SCENE])
     film_id = serializers.CharField(max_length=20, required=False, allow_blank=True, default='')
+    person_id = serializers.CharField(max_length=20, required=False, allow_blank=True, default='')
     image = serializers.FileField(required=False, allow_null=True, default=None)
+    video = serializers.FileField(required=False, allow_null=True, default=None)
     options = serializers.ListField(
         child=serializers.CharField(max_length=80, trim_whitespace=True, allow_blank=True),
         max_length=MAX_POLL_OPTIONS,
@@ -58,8 +72,27 @@ class TopicSerializer(serializers.Serializer):
             raise serializers.ValidationError('Photos must be 5 MB or smaller.', code='image_too_large')
         return image
 
+    def validate_video(self, video):
+        if video is None:
+            return None
+        if not video.name.lower().endswith(TOPIC_VIDEO_EXTENSIONS) or not _looks_like_video(video):
+            raise serializers.ValidationError('Use an MP4, MOV or WebM video.', code='invalid_video')
+        if video.size > MAX_TOPIC_VIDEO_BYTES:
+            raise serializers.ValidationError('Videos must be 50 MB or smaller.', code='video_too_large')
+        return video
+
+    def validate_tag(self, tag):
+        # Older apps may still send hot takes.
+        return Tag.DISCUSSION if tag == Tag.HOT_TAKE else tag
+
     def validate(self, data):
         tag = data['tag']
+        if data.get('image') and data.get('video'):
+            raise serializers.ValidationError('Add a photo or a video, not both.', code='one_attachment')
+        if data['film_id'] and data['person_id']:
+            raise serializers.ValidationError(
+                'A topic is about a movie or a person, not both.', code='one_subject'
+            )
         if tag == Tag.POLL:
             options = [option for option in data['options'] if option]
             if not MIN_POLL_OPTIONS <= len(options) <= MAX_POLL_OPTIONS:
@@ -74,6 +107,7 @@ class TopicSerializer(serializers.Serializer):
             # Polls are about the question, not a film or a photo.
             data['film_id'] = data['film_id'] or ''
             data['image'] = None
+            data['video'] = None
             return data
 
         data['options'] = []
@@ -86,9 +120,10 @@ class TopicSerializer(serializers.Serializer):
 
         data['scene'] = ''
         data['timecode'] = ''
-        if not data['film_id'] and data.get('image') is None:
+        if not data['film_id'] and not data['person_id'] and data.get('image') is None \
+                and data.get('video') is None:
             raise serializers.ValidationError(
-                'Choose a movie or add a photo to your topic.', code='topic_needs_subject'
+                'Choose a movie or a person, or add a video or a photo to your topic.', code='topic_needs_subject'
             )
         return data
 
@@ -202,7 +237,9 @@ def create_topic(request):
         data['tag'],
         title=data['title'],
         film_id=data['film_id'],
+        person_id=data['person_id'],
         image=data.get('image'),
+        video=data.get('video'),
         options=data['options'],
         scene=data['scene'],
         timecode=data['timecode'],

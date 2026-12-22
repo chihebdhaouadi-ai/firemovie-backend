@@ -1,9 +1,15 @@
 from django.urls import path, re_path
 
-from . import catalog_views
+from . import catalog_views, photos
 
 urlpatterns = [
     path('search', catalog_views.FilmSearchView.as_view(), name='film_search'),
+    path('suggest', catalog_views.SuggestView.as_view(), name='film_suggest'),
+    re_path(
+        r'^people/photo/(?P<name>[A-Za-z0-9]{10,64}\.(?:jpg|png))$',
+        photos.person_photo,
+        name='person_photo',
+    ),
     path('browse/', catalog_views.BrowseFilmsView.as_view(), name='film_browse'),
     path('providers/', catalog_views.StreamingProvidersView.as_view(), name='film_providers'),
     path('genres/', catalog_views.FilmGenresView.as_view(), name='film_genres'),

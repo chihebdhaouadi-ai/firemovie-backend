@@ -103,12 +103,18 @@ class Take(models.Model):
         on_delete=models.CASCADE,
         related_name='takes',
     )
+    # Topics only: the actor, director or other crew member it is about.
+    person = models.ForeignKey(
+        'films.Person', on_delete=models.PROTECT, null=True, blank=True, related_name='takes',
+    )
     reaction = models.CharField(max_length=16, choices=Reaction.choices, null=True, blank=True)
     tag = models.CharField(max_length=16, choices=Tag.choices, default=Tag.REVIEW)
     # Topics only, optional: a short headline shown above the body.
     title = models.CharField(max_length=120, blank=True, default='')
     body = models.TextField(max_length=1500)
     image = models.FileField(upload_to='takes/', blank=True, null=True)
+    # Topics only: a video, which can be what the topic is about.
+    video = models.FileField(upload_to='takes/videos/', blank=True, null=True)
     # Topics only: the body may give away the plot, so the app blurs it until tapped.
     spoiler = models.BooleanField(default=False)
     # Scene topics only: the moment being discussed and where it happens.
