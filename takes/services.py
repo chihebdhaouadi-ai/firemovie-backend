@@ -15,6 +15,8 @@ from social.models import FriendRequest, Notification
 
 from .errors import TakeError
 from films.models import Film
+from films.suggestions import person_card, stored_person
+from films.people import PersonNotFound
 
 from .models import (
     SavedTake,
@@ -42,6 +44,8 @@ VOTE_KINDS = [kind.value for kind in (*REVIEW_VOTE_KINDS, *TOPIC_VOTE_KINDS)]
 COMMENT_VOTE_KINDS = [VoteKind.LIKE, VoteKind.DISLIKE]
 TAG_KEYS = [choice.value for choice in Tag]
 EXPLORE_LIMIT = 30
+# Hot takes are no longer a kind of their own: old ones count as discussions.
+DISCUSSION_TAGS = (Tag.DISCUSSION, Tag.HOT_TAKE)
 TRENDING_LIMIT = 10
 TOP_TAKES_LIMIT = 100
 FRIEND_TAKES_LIMIT = 20
@@ -177,6 +181,7 @@ def _item(take, viewer, is_most_helpful=False, author_reactions=None, saved=None
     return {
         'id': take.id,
         'film_id': take.film_id,
+        'person': person_card(take.person) if take.person else None,
         'author_id': take.author_id,
         'author_name': shown_name(take.author, viewer),
         'author_avatar': take.author.avatar.url if take.author.avatar else None,
@@ -194,6 +199,7 @@ def _item(take, viewer, is_most_helpful=False, author_reactions=None, saved=None
         'title': take.title,
         'body': take.body,
         'image_url': take.image.url if take.image else None,
+        'video_url': take.video.url if take.video else None,
         'created_at': serializers.DateTimeField().to_representation(take.created_at),
         'votes': counts,
         'my_votes': my_votes,
@@ -231,7 +237,7 @@ def _poll_fields(take, viewer):
 def takes_for_film(film_id, viewer):
     takes = list(
         Take.objects.filter(film_id=film_id)
-        .select_related('author')
+        .select_related('author', 'person')
         .prefetch_related('votes')
         .annotate(comment_total=Count('comments'))
     )
@@ -502,13 +508,20 @@ def friend_activity_for_film(film_id, viewer):
 
 
 def create_topic(user, body, tag, film_id='', image=None, options=None, scene='', timecode='', spoiler=False,
-                 skin=CardSkin.NORMAL, title=''):
-    """A question, discussion, hot take, poll or scene, optionally about a film and/or with a photo."""
+                 skin=CardSkin.NORMAL, title='', person_id='', video=None):
+    """A question, discussion, hot take, poll or scene, optionally about a film or
+    a person and/or with a photo or a video."""
+    person = None
+    if person_id:
+        try:
+            person = stored_person(person_id)
+        except PersonNotFound:
+            raise TakeError(400, 'person_not_found', 'Pick someone from the suggestions.')
     try:
         with transaction.atomic():
             take = Take.objects.create(
-                film_id=film_id or '', author=user, reaction=None, tag=tag,
-                title=(title or '').strip(), body=body, image=image or None, spoiler=spoiler,
+                film_id=film_id or '', person=person, author=user, reaction=None, tag=tag,
+                title=(title or '').strip(), body=body, image=image or None, video=video or None, spoiler=spoiler,
                 scene=scene or '', timecode=timecode or '', skin=skin,
             )
             for position, label in enumerate(options or []):
@@ -533,7 +546,7 @@ def vote_poll(take, user, option_id):
 
 def _reload_take(take_id):
     return (
-        Take.objects.select_related('author')
+        Take.objects.select_related('author', 'person')
         .prefetch_related('votes', 'poll_options', 'poll_votes')
         .annotate(comment_total=Count('comments'))
         .get(id=take_id)
@@ -574,23 +587,30 @@ def saved_takes(viewer, limit=100):
     by_id = {
         take.id: take
         for take in Take.objects.filter(id__in=ids)
-        .select_related('author')
+        .select_related('author', 'person')
         .prefetch_related('votes', 'poll_options', 'poll_votes')
         .annotate(comment_total=Count('comments'))
     }
     return _feed_items([by_id[i] for i in ids if i in by_id], viewer)
 
 
+def _with_tag(takes, tag):
+    """Only takes with this tag, when given; former hot takes are discussions."""
+    if not tag:
+        return takes
+    if tag in DISCUSSION_TAGS:
+        return takes.filter(tag__in=DISCUSSION_TAGS)
+    return takes.filter(tag=tag)
+
+
 def explore_feed(viewer, before=None, tag=None, limit=EXPLORE_LIMIT):
     """Newest takes, questions and discussions across every film, optionally
     of one tag, or the ones older than the take with id `before`."""
-    takes = Take.objects.all()
-    if tag:
-        takes = takes.filter(tag=tag)
+    takes = _with_tag(Take.objects.all(), tag)
     if before is not None:
         takes = older_than(takes, Take, before)
     takes = list(
-        takes.select_related('author')
+        takes.select_related('author', 'person')
         .prefetch_related('votes', 'poll_options', 'poll_votes')
         .annotate(comment_total=Count('comments'))
         .order_by('-created_at', '-id')[:limit]
@@ -602,9 +622,9 @@ def trending_topics(viewer, limit=TRENDING_LIMIT):
     """Questions and discussions from the last week, ranked by replies and votes."""
     since = timezone.now() - TRENDING_WINDOW
     takes = list(
-        Take.objects.select_related('author')
+        Take.objects.select_related('author', 'person')
         .prefetch_related('votes')
-        .filter(tag__in=[Tag.QUESTION, Tag.DISCUSSION], created_at__gte=since)
+        .filter(tag__in=[Tag.QUESTION, *DISCUSSION_TAGS], created_at__gte=since)
         .annotate(
             comment_total=Count('comments', distinct=True),
             vote_total=Count('votes', distinct=True),
@@ -617,11 +637,10 @@ def trending_topics(viewer, limit=TRENDING_LIMIT):
 
 def top_takes(viewer, tag=None, limit=TOP_TAKES_LIMIT):
     """All-time most engaging takes, optionally of one tag. Replies count double."""
-    takes = Take.objects.select_related('author').prefetch_related(
+    takes = Take.objects.select_related('author', 'person').prefetch_related(
         'votes', 'poll_options', 'poll_votes',
     )
-    if tag:
-        takes = takes.filter(tag=tag)
+    takes = _with_tag(takes, tag)
     takes = list(
         takes.annotate(
             comment_total=Count('comments', distinct=True),
@@ -639,7 +658,7 @@ def friend_takes(viewer, limit=FRIEND_TAKES_LIMIT):
     if not ids:
         return []
     takes = list(
-        Take.objects.select_related('author')
+        Take.objects.select_related('author', 'person')
         .prefetch_related('votes')
         .filter(author_id__in=ids, tag=Tag.REVIEW)
         .annotate(comment_total=Count('comments'))
@@ -657,7 +676,7 @@ def friend_stories(viewer, now=None):
         return []
     since = (now or timezone.now()) - STORY_WINDOW
     takes = list(
-        Take.objects.select_related('author')
+        Take.objects.select_related('author', 'person')
         .filter(author_id__in=ids, created_at__gte=since)
         .order_by('-created_at', '-id')
     )
@@ -717,7 +736,7 @@ def friend_stories(viewer, now=None):
 def my_takes(viewer):
     """The viewer's own reviews, newest first."""
     takes = list(
-        Take.objects.select_related('author')
+        Take.objects.select_related('author', 'person')
         .prefetch_related('votes')
         .filter(author=viewer, tag=Tag.REVIEW)
         .annotate(comment_total=Count('comments'))

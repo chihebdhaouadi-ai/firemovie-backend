@@ -21,6 +21,7 @@ from .movie_source import (
     search_movies,
 )
 from .people import PersonNotFound, person_detail
+from .suggestions import suggestions, with_suggestions
 from .watchmode import (
     discover_movies,
     film_genres,
@@ -53,7 +54,12 @@ class FilmSearchView(GuestFilmsMixin, APIView):
         page_params.is_valid(raise_exception=True)
         page = page_params.validated_data['page']
 
-        payload = search_movies(query, page)
+        try:
+            payload = search_movies(query, page)
+        except MovieSourceUnavailable:
+            # OMDb also refuses short words with too many matches.
+            payload = None
+        payload = with_suggestions(query, page, payload)
         ids = [row['film_id'] for row in payload['results']]
         memberships = lists_containing(request.user, ids)
         results = [
@@ -61,6 +67,19 @@ class FilmSearchView(GuestFilmsMixin, APIView):
             for row in payload['results']
         ]
         return Response({**payload, 'results': results})
+
+
+class SuggestView(GuestFilmsMixin, APIView):
+    """Films and people for what was typed so far, best match first."""
+
+    def get(self, request):
+        query = (request.query_params.get('q') or '').strip()[:MAX_QUERY_LENGTH]
+        if len(query) < MIN_QUERY_LENGTH:
+            raise QueryTooShort()
+        kind = request.query_params.get('type')
+        return Response({
+            'results': suggestions(query, kind if kind in ('film', 'person') else None),
+        })
 
 
 class InvalidBrowseFilter(APIException):

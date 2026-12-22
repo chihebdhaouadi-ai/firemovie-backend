@@ -33,6 +33,7 @@ User ─┬─< FilmEntry (film_id, list_type, slot_index)        unique per use
       ├─< MovieSuggestion (sender, recipient, film_* snapshot, comment)
       ├─< Notification (recipient, actor, kind, friend_request?, suggestion?, read)
       └─< Review (legacy)
+Person (imdb_id, name, job, photo_url, photo_checked): people suggested or written about; Take.person points here
 Film (imdb_id, title, year, overview, runtime, genres, director, poster_url, rating, fetched_at)
 Article (title, slug, cover, body, published, published_at)
 UpcomingFilm (title, poster, release_date, description, published)

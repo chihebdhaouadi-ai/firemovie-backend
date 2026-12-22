@@ -58,6 +58,14 @@ def _https(value):
     return value if isinstance(value, str) and value.startswith('https://') else None
 
 
+def scaled(url):
+    """An IMDb picture at card size. The originals can be several megabytes; IMDb
+    scales them by name. Other addresses stay as they are."""
+    if url is None or not url.startswith('https://m.media-amazon.com/'):
+        return url
+    return re.sub(r'\._V1_.*?\.jpg$', '._V1_QL75_UX380_.jpg', url)
+
+
 def _text(node, *path):
     for key in path:
         if not isinstance(node, dict):
@@ -120,7 +128,7 @@ def _known_for(name):
             'film_id': film_id,
             'title': name_text,
             'year': year if isinstance(year, int) else None,
-            'poster_url': _https((title.get('primaryImage') or {}).get('url')),
+            'poster_url': scaled(_https((title.get('primaryImage') or {}).get('url'))),
             'credit_type': 'cast' if credit.get('__typename') == 'Cast' else 'crew',
             'job': _text(credit, 'category', 'text'),
             'characters': characters,
@@ -133,7 +141,7 @@ def person_detail(person_id):
     name id (`nm…`). Raises PersonNotFound when IMDb has no such person."""
     if PERSON_ID_PATTERN.fullmatch(person_id or '') is None:
         raise PersonNotFound()
-    key = f'people:imdb232:{person_id}'
+    key = f'people:imdb232:v2:{person_id}'
     cached = cache.get(key)
     if cached is not None:
         return cached
@@ -147,7 +155,7 @@ def person_detail(person_id):
     payload = {
         'person_id': person_id,
         'name': name,
-        'photo_url': _https((overview.get('primaryImage') or {}).get('url')),
+        'photo_url': scaled(_https((overview.get('primaryImage') or {}).get('url'))),
         'height': _height(overview.get('height')),
         'biography': _text(overview, 'bio', 'text', 'plainText'),
         'birth_date': _date(overview.get('birthDate')),

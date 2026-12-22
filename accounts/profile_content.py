@@ -25,7 +25,7 @@ def profile_content(user, viewer, request):
         list_services.MovieList.objects.filter(owner=user), viewer
     )
     takes = list(
-        Take.objects.select_related('author')
+        Take.objects.select_related('author', 'person')
         .prefetch_related('votes', 'poll_options', 'poll_votes')
         .filter(author=user, tag=Tag.REVIEW)
         .annotate(comment_total=Count('comments'))

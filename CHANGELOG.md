@@ -7,6 +7,13 @@ All notable changes to the FilmSage backend. Format:
 ## [Unreleased]
 
 ### Added
+- Topics about a person (app #25): `POST /api/takes/topics/` takes `person_id`, and takes carry
+  `person`. Topics can also carry a `video`, which may be what they are
+  about. Migrations `films.0005`, `takes.0018`.
+- Hot takes are no longer a kind of topic: new ones are saved as discussions and old ones are
+  listed with them.
+- `GET /api/films/suggest`: films and people for what was typed so far. Film search starts with
+  the same films, so unfinished words work.
 - Guests can read takes, films and public lists without an account (#36); film reads have a
   rate limit for them (`GUEST_FILMS_RATE`). Usernames that are email addresses are shortened
   for guests and refused for new accounts.

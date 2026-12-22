@@ -8,7 +8,9 @@ from rest_framework.authtoken.models import Token
 from rest_framework.test import APITestCase
 
 from accounts.models import User
-from films.models import Film, FilmEntry
+from films.models import Film, FilmEntry, Person
+from films.movie_source import MovieSourceUnavailable
+from films.photos import imdb_photos
 
 TOP5 = 'top5'
 WATCHED = 'watched'
@@ -1067,3 +1069,126 @@ class TrailerTests(ListApiTestCase):
             self.assertEqual(youtube_id(url), 'tc-TXxekXWo')
         for url in (None, 'https://vimeo.com/123', 'https://www.youtube.com/watch?v=bad'):
             self.assertIsNone(youtube_id(url))
+
+
+@override_settings(OMDB_API_KEY='', RAPIDAPI_KEY='', IMDB232_RAPIDAPI_KEY='')
+class SuggestTests(APITestCase):
+    """Suggestions while typing: one Watchmode call for films and people."""
+
+    ROWS = {'results': [
+        {'name': 'Christopher Nolan', 'type': 'Director', 'result_type': 'person', 'year': None,
+         'imdb_id': 'nm0634240', 'image_url': 'https://image.tmdb.org/t/p/w185/nolan.jpg'},
+        {'name': 'No Id', 'type': '', 'result_type': 'person', 'imdb_id': None, 'image_url': None},
+        {'name': 'A series', 'type': 'tv_series', 'result_type': 'title', 'imdb_id': 'tt0000009'},
+        {'name': 'Inception', 'type': 'movie', 'result_type': 'title', 'year': 2010,
+         'imdb_id': 'tt1375666', 'image_url': 'https://image.tmdb.org/t/p/w185/inception.jpg'},
+    ]}
+
+    def setUp(self):
+        cache.clear()
+        self.client.force_authenticate(User.objects.create_user(username='typer', password='pw-12345'))
+
+    def test_pictures_from_imdb_come_first(self):
+        Film.objects.create(imdb_id='tt1375666', title='Inception', poster_url='https://m.media-amazon.com/i.jpg')
+        with mock.patch('films.suggestions._watchmode_get', return_value=self.ROWS), \
+                mock.patch('films.suggestions.imdb_photos', return_value={
+                    'nm0634240': 'https://m.media-amazon.com/n.jpg',
+                }) as ask:
+            person, film = self.suggest(q='nolan').json()['results']
+            self.suggest(q='christopher n')
+        # Asked once per person, not once per search.
+        ask.assert_called_once_with('nolan')
+        self.assertEqual(person['photo_url'], 'https://m.media-amazon.com/n.jpg')
+        self.assertEqual(film['poster_url'], 'https://m.media-amazon.com/i.jpg')
+        self.assertEqual(Person.objects.get().photo_url, 'https://m.media-amazon.com/n.jpg')
+
+    def test_without_an_imdb_photo_tmdbs_comes_through_our_server(self):
+        rows = {'results': [{**self.ROWS['results'][0], 'image_url': 'https://image.tmdb.org/t/p/w185/AbCdEf12345.jpg'}]}
+        for answer in ({}, None):
+            cache.clear()
+            with mock.patch('films.suggestions._watchmode_get', return_value=rows), \
+                    mock.patch('films.suggestions.imdb_photos', return_value=answer):
+                person = self.suggest(q='nolan').json()['results'][0]
+            self.assertEqual(person['photo_url'], '/api/films/people/photo/AbCdEf12345.jpg')
+            Person.objects.all().delete()
+
+    def test_the_second_service_stands_in_for_the_first(self):
+        found = {'d': [
+            {'id': 'nm1', 'i': {'imageUrl': 'https://m.media-amazon.com/a@._V1_.jpg'}},
+            {'id': 'nm2'}, {'id': 'tt1', 'i': {'imageUrl': 'https://m.media-amazon.com/b.jpg'}},
+        ]}
+        with mock.patch('films.photos._from_movie_database', side_effect=MovieSourceUnavailable()), \
+                mock.patch('films.photos._from_imdb232', return_value=found):
+            self.assertEqual(
+                imdb_photos('x'), {'nm1': 'https://m.media-amazon.com/a@._V1_QL75_UX380_.jpg'},
+            )
+
+    def test_the_photo_address_serves_pictures_only(self):
+        url = '/api/films/people/photo/AbCdEf12345.jpg'
+        answer = mock.MagicMock()
+        answer.__enter__.return_value = answer
+        answer.headers = {'Content-Type': 'image/jpeg'}
+        answer.read.return_value = b'photo'
+        self.client.force_authenticate(None)
+        with mock.patch('films.photos.urlopen', return_value=answer) as asked:
+            response = self.client.get(url)
+            self.assertEqual((response.status_code, response.content), (200, b'photo'))
+            self.assertIn('max-age', response['Cache-Control'])
+            self.assertEqual(asked.call_args.args[0].full_url, 'https://image.tmdb.org/t/p/h632/AbCdEf12345.jpg')
+            answer.headers = {'Content-Type': 'text/html'}
+            self.assertEqual(self.client.get(url).status_code, 404)
+        with mock.patch('films.photos.urlopen', side_effect=URLError('down')):
+            self.assertEqual(self.client.get(url).status_code, 404)
+
+    def suggest(self, **params):
+        return self.client.get('/api/films/suggest', params)
+
+    def test_films_and_people_in_one_call_kept_for_later(self):
+        with mock.patch('films.suggestions._watchmode_get', return_value=self.ROWS) as call:
+            rows = self.suggest(q='Nolan ').json()['results']
+            again = self.suggest(q='nolan', type='person').json()['results']
+        self.assertEqual(call.call_count, 1)
+        self.assertEqual([row['type'] for row in rows], ['person', 'film'])
+        self.assertEqual(rows[0]['person_id'], 'nm0634240')
+        self.assertEqual(rows[0]['job'], 'Director')
+        self.assertEqual(rows[1]['film_id'], 'tt1375666')
+        self.assertEqual(rows[1]['year'], 2010)
+        self.assertEqual([row['name'] for row in again], ['Christopher Nolan'])
+        self.assertEqual(Person.objects.get().name, 'Christopher Nolan')
+
+    def test_too_short(self):
+        self.assertEqual(self.suggest(q='n').json()['code'], 'query_too_short')
+
+    def test_without_watchmode_it_uses_what_is_stored_and_omdb(self):
+        Film.objects.create(imdb_id='tt1375666', title='Inception', year=2010)
+        Person.objects.create(imdb_id='nm0000001', name='Vince Incepman')
+        found = {'page': 1, 'total_pages': 1, 'total_results': 1, 'results': [
+            {'film_id': 'tt0000002', 'title': 'Incepted', 'year': 2000, 'poster_url': None},
+        ]}
+        with mock.patch('films.suggestions._watchmode_get', side_effect=MovieSourceUnavailable()), \
+                mock.patch('films.suggestions.search_movies', return_value=found) as omdb:
+            rows = self.suggest(q='incep').json()['results']
+        omdb.assert_called_once_with('incep*', 1)
+        self.assertEqual(
+            [row.get('title') or row['name'] for row in rows],
+            ['Inception', 'Incepted', 'Vince Incepman'],
+        )
+
+    def test_search_starts_with_the_suggested_films_without_repeats(self):
+        page = {'page': 1, 'total_pages': 2, 'total_results': 11, 'results': [
+            {'film_id': 'tt0000002', 'title': 'Other', 'year': 2000, 'poster_url': None},
+            {'film_id': 'tt1375666', 'title': 'Inception', 'year': 2010, 'poster_url': None},
+        ]}
+        with mock.patch('films.suggestions._watchmode_get', return_value=self.ROWS), \
+                mock.patch('films.catalog_views.search_movies', return_value=page):
+            first = self.client.get('/api/films/search', {'q': 'incep'}).json()
+            second = self.client.get('/api/films/search', {'q': 'incep', 'page': 2}).json()
+        self.assertEqual([row['film_id'] for row in first['results']], ['tt1375666', 'tt0000002'])
+        self.assertEqual([row['film_id'] for row in second['results']], ['tt0000002'])
+
+    def test_search_survives_omdb_refusing_a_short_word(self):
+        with mock.patch('films.suggestions._watchmode_get', return_value=self.ROWS), \
+                mock.patch('films.catalog_views.search_movies', side_effect=MovieSourceUnavailable()):
+            found = self.client.get('/api/films/search', {'q': 'in'})
+        self.assertEqual(found.status_code, 200)
+        self.assertEqual(found.json()['results'][0]['title'], 'Inception')
