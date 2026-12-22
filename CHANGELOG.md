@@ -19,6 +19,10 @@ All notable changes to the FilmSage backend. Format:
   for guests and refused for new accounts.
 - Explore pages (#35): `GET /api/takes/explore/` and `GET /api/movie-lists/explore/` take `before`
   (an id) for older items, and takes also `tag`. Without them the responses are unchanged.
+- Realtime updates over WebSockets (`/ws/`, Django Channels + `channels-redis`): notifications,
+  friend and follow requests, chat (new messages, edits, deletes, reactions, read state,
+  typing) and comment threads / hearts on takes, topics and movie lists. Token auth in the
+  first frame; events are sent after commit and REST stays the source of truth (#25).
 - Public profile content endpoint for film shelves, lists and takes.
 - Watch challenges carry `participants` and `recent_joins` (last 7 days) for the app's Trending filter.
 - Supabase Storage support through its S3-compatible endpoint for durable Render uploads;
@@ -37,9 +41,22 @@ All notable changes to the FilmSage backend. Format:
   `image_url`, `is_writer` and `is_mine`. Migration `movielists.0003`.
 
 ### Changed
+- Realtime is off by default (`REALTIME_ENABLED`, #33): no events are sent and Redis is unused.
+  Production goes back to gunicorn (WSGI) and the app polls REST; Procfile and Dockerfile use
+  gunicorn again.
+- Realtime covers notifications, friend requests and the inbox only. The `take:` / `list:`
+  topics, comment/heart/vote events, `follow.*` events and the `typing` relay are removed;
+  those frames now get `unknown_type` (#31).
+- The server runs as ASGI under uvicorn (`config.asgi`, Procfile and Dockerfile) so it can hold
+  WebSockets; production needs `REDIS_URL` (#25).
 - `PUT /api/movie-lists/<id>/like/` now accepts a heart on your own list.
 
 ### Fixed
+- Render instance no longer runs out of memory under uvicorn: at most 4 HTTP requests run at once
+  per worker (the rest queue), database connections close after each request, plus
+  `MALLOC_ARENA_MAX=2` and worker recycling every ~1000 requests (#29).
+- Realtime sockets no longer crash after 5 s: the Redis read timeout (redis-py 8 default 5 s)
+  now outlasts channels-redis's 5 s blocking wait; `redis` is pinned (#27).
 - A friend request notification no longer sends `friend_request_id` once the
   request is answered, so the app stops offering Accept on accepted requests.
 - Messaging app (`/api/messaging/`): direct chats between friends, groups and
