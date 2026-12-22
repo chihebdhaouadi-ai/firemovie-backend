@@ -82,6 +82,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .nav__in { display: flex; align-items: center; gap: 24px; height: 68px; }
 .logo { display: inline-flex; align-items: center; gap: 10px; font-weight: 800; font-size: 22px; letter-spacing: -.03em; }
 .logo svg { fill: currentColor; }
+.logo__word { height: .95em; width: auto; aspect-ratio: 888.6 / 215.6; align-self: flex-end; margin-bottom: .05em; }
 .logo--sm { font-size: 17px; }
 .nav__links { display: flex; gap: 26px; margin-left: auto; font-size: 15px; color: var(--mut); }
 .nav__links a { position: relative; padding: 4px 0; transition: color .2s; }
@@ -445,8 +446,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .intro__sc.on { opacity: 1; transform: scale(1); filter: blur(0); }
 .intro__brand { display: flex; align-items: center; justify-content: center; gap: clamp(14px, 3vw, 28px); font-weight: 800; font-size: clamp(30px, 8vw, 84px); }
 .intro__brand svg { width: clamp(56px, 12vw, 128px); height: auto; }
-.intro__name { letter-spacing: .6em; margin-right: -.6em; transition: letter-spacing 3s ease-out, margin 3s ease-out; }
-.intro__sc.on .intro__name { letter-spacing: .28em; margin-right: -.28em; }
+.intro__brand .intro__name { width: clamp(170px, 42vw, 460px); align-self: flex-end; }
 .intro__sm { font-size: clamp(12px, 2vw, 17px); letter-spacing: .4em; text-transform: uppercase; color: #a9a9b8; margin-bottom: 16px; }
 .intro__big { font-size: clamp(28px, 6vw, 64px); font-weight: 700; letter-spacing: .03em; }
 .intro__quote { font-family: Georgia, "Times New Roman", serif; font-style: italic; font-size: clamp(26px, 5.5vw, 60px); line-height: 1.2; }
