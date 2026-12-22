@@ -25,5 +25,5 @@ default, rotating the leaked token.
 
 ## Tests
 
-240 tests, all passing (2026-11-16). Gaps: no tests for `landing`, upload validation,
+412 tests, all passing (2026-12-20). Gaps: no tests for `landing`, upload validation,
 throttling, or production settings.

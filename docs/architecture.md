@@ -16,6 +16,7 @@ settings change.
 | `upcoming` | Staff-entered upcoming films (admin) |
 | `reviews` | Legacy reviews, not used by the current app |
 | `landing` | Marketing landing page and `/join/` redirect to the web app |
+| `realtime` | Django Channels WebSocket endpoint `/ws/` (token auth, one group per user) and model signals that broadcast notification and inbox events after commit |
 
 ## Data model
 
@@ -72,10 +73,38 @@ All outbound calls use `urllib` with timeouts and are cached in Django's cache.
 
 **Reddit:** there is no Reddit integration or synchronization in this codebase.
 
+## Realtime (WebSockets)
+
+- **Off by default (#33).** `REALTIME_ENABLED` (env, default false) gates every broadcast and
+  signal handler (`realtime.events.realtime_only`), and the Redis layer is used only when it is
+  on. Production runs WSGI under gunicorn again (uvicorn ran the 512 MB instance out of
+  memory). Everything below applies when it is turned on.
+- Served over ASGI: `uvicorn config.asgi:application --workers 2` (Procfile, Dockerfile).
+  `config/asgi.py` routes HTTP to Django and `/ws/` to `realtime.consumers.RealtimeConsumer`.
+  Sync views still run as before (one at a time per worker, like the old gunicorn sync workers).
+- Memory on the 512 MB Render instance (#29): Django's ASGI handler gives every request its
+  own thread, so a burst from the app ran dozens of views at once, each with its own database
+  connection, and the instance was OOM-killed. `realtime.http_limit.HttpConcurrencyLimit`
+  (wired in `config/asgi.py`) lets at most `HTTP_CONCURRENCY` (default 4) HTTP requests run
+  per worker; the rest wait. WebSockets are not limited. `DB_CONN_MAX_AGE` defaults to 0
+  because a kept-open connection on a per-request thread is never reused. In addition Render sets `MALLOC_ARENA_MAX=2`, and uvicorn's env options
+  (`UVICORN_LIMIT_MAX_REQUESTS=1000`, `UVICORN_LIMIT_MAX_REQUESTS_JITTER=200`,
+  `UVICORN_TIMEOUT_GRACEFUL_SHUTDOWN=10`) recycle each worker after about 1000 requests;
+  uvicorn's supervisor starts a fresh one and clients reconnect.
+- Channel layer: `channels_redis` when `REDIS_URL` is set (required in production so both
+  workers share groups); the in-memory layer otherwise and always in tests.
+- Scope (#31): notifications, friend requests and the inbox only. Comments, hearts, votes,
+  typing and follows are REST only. One group per user, `user.<id>`, joined after auth.
+- `realtime/signals.py` listens to `post_save` / `post_delete` of the social and messaging
+  models and calls `realtime/events.py`, which sends in
+  `transaction.on_commit`. Channel-layer errors are logged and never fail the write.
+  `QuerySet.update()` sends no signal: `social.views` pushes `notification.read` itself.
+- Events carry ids and counts only; the app re-fetches through REST. Protocol in `docs/api.md`.
+
 ## Background work
 
 None. There is no Celery, cron, scheduler or management command. External data is fetched
-on request and cached in `LocMemCache` (per process; with 2 gunicorn workers each has its
+on request and cached in `LocMemCache` (per process; with 2 uvicorn workers each has its
 own cache).
 
 ## Security review (2026-11-16)

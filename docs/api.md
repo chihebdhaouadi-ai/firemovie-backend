@@ -166,6 +166,46 @@ for new messages; there is no push yet.
 | GET | `conversations/<id>/messages/?after=<message id>` | yes | Oldest first; the newest 100, or only those after `after`. Marks the chat read. 404 for non-members |
 | POST | `conversations/<id>/messages/` | yes | `{body}` (max 2000). Error `empty_message` |
 
+## Realtime — `/ws/` (WebSocket)
+
+> **Off in production (2026-12-20, #33).** The server runs WSGI under gunicorn and
+> `REALTIME_ENABLED` is unset, so no events are sent and the app polls REST. To turn it back
+> on: set `REALTIME_ENABLED=true` and `REDIS_URL`, serve `config.asgi` with uvicorn, and build
+> the app with `--dart-define=REALTIME_ENABLED=true`.
+
+One socket per signed-in app, for **notifications and the inbox only**. Comments, hearts,
+votes, typing and follows are REST only (#31). REST stays the source of truth: events say
+*what changed* (ids and counts) and the app re-fetches it. Events are sent only after the
+write commits. If the socket is down, the app keeps polling REST.
+
+**Connect** to `wss://<host>/ws/` (`ws://` locally). Send the DRF token as the first frame,
+within 10 seconds; it never goes in the URL:
+
+```json
+{"type": "auth", "token": "<token>"}
+```
+
+Answer: `{"type": "ready", "user": <id>}`. A missing or bad token closes the socket with code
+`4401` (`{"type": "error", "code": "invalid_token" | "not_authenticated"}`); silence closes it
+with `4408`. After `ready` the only client frame is `{"type": "ping"}` (answer
+`{"type": "pong"}`); anything else gets `{"type": "error", "code": "unknown_type"}`.
+
+**Events**: `{"type": "event", "event": "<name>", "topic": "user", "data": {…}}`, sent to the
+user's own sockets.
+
+| Event | `data` | Sent to |
+|---|---|---|
+| `notification.created` | `id, kind, actor, unread_count` | the recipient |
+| `notification.read` | `unread_count` | the reader (other devices) |
+| `friend_request.created` / `.accepted` / `.removed` | `id, sender, receiver` | both people |
+| `message.created` | `conversation, message, sender` | every member |
+| `message.updated` | `conversation, message, sender` (+ `edited`, `deleted`): edits, deletes, reactions, poll votes, pins | every member |
+| `conversation.updated` | `conversation` (+ `left`): members, title, photo, votes, own settings | members concerned |
+| `conversation.read` | `conversation` | the reader only |
+
+The app should debounce re-fetches: one write can send several events (deleting a message
+also removes its reactions).
+
 ## Content
 
 | Method | Path | Auth | App | Purpose |
