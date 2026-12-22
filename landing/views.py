@@ -63,10 +63,10 @@ def random_wall_films():
 
 
 def index(request):
-    """The FilmSage landing page: one section per feature of the app."""
+    """The BFilm landing page: one section per feature of the app."""
     return render(request, 'landing/home.html', {'random_films': random_wall_films()})
 
 
 def join(request):
-    """Send a visitor who clicked "Join" to the FilmSage web app."""
+    """Send a visitor who clicked "Join" to the BFilm web app."""
     return HttpResponseRedirect(settings.FILMSAGE_APP_URL)

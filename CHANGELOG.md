@@ -6,6 +6,9 @@ All notable changes to the FilmSage backend. Format:
 
 ## [Unreleased]
 
+### Changed
+- The landing and article pages use the new name, BFilm, and its bee logo.
+
 ### Added
 - Topics about a person (app #25): `POST /api/takes/topics/` takes `person_id`, and takes carry
   `person`. Topics can also carry a `video`, which may be what they are
