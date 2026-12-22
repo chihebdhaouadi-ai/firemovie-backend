@@ -62,6 +62,7 @@ INSTALLED_APPS = [
     'rest_framework',
     'rest_framework.authtoken',
     'corsheaders',
+    'channels',
     'accounts',
     'films',
     'reviews',
@@ -72,6 +73,7 @@ INSTALLED_APPS = [
     'upcoming',
     'messaging',
     'movielists',
+    'realtime',
 ]
 
 # Where the landing page's "Join" buttons send visitors (the FilmSage web app).
@@ -106,11 +108,31 @@ TEMPLATES = [
     },
 ]
 WSGI_APPLICATION = 'config.wsgi.application'
+# Served by uvicorn (see Procfile): HTTP through Django, WebSockets through Channels.
+ASGI_APPLICATION = 'config.asgi.application'
+# HTTP requests one ASGI worker runs at the same time; the rest wait (#29).
+HTTP_CONCURRENCY = int(os.environ.get('HTTP_CONCURRENCY', '4'))
+
+# Realtime events (Django Channels). With REDIS_URL every worker and instance
+# shares one channel layer; without it (local dev, tests) events only reach
+# sockets held by the same process.
+REDIS_URL = os.environ.get('REDIS_URL', '')
+# Off unless set: writes broadcast nothing and Redis is unused (#33). Turning it
+# back on also needs ASGI (uvicorn) and an app built with REALTIME_ENABLED=true.
+REALTIME_ENABLED = os.environ.get('REALTIME_ENABLED', 'False').lower() in ('true', '1')
+if REALTIME_ENABLED and REDIS_URL and not RUNNING_TESTS:
+    from realtime.layers import redis_channel_layer
+
+    CHANNEL_LAYERS = {'default': redis_channel_layer(REDIS_URL)}
+else:
+    CHANNEL_LAYERS = {'default': {'BACKEND': 'channels.layers.InMemoryChannelLayer'}}
 
 DATABASES = {
     'default': dj_database_url.config(
         default=f"sqlite:///{BASE_DIR / 'db.sqlite3'}",
-        conn_max_age=600,
+        # Under ASGI every request runs on a fresh thread, so a kept-open
+        # connection is never reused and only leaks (#29). Close per request.
+        conn_max_age=int(os.environ.get('DB_CONN_MAX_AGE', '0')),
         ssl_require=not DEBUG,
     )
 }
