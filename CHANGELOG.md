@@ -7,6 +7,8 @@ All notable changes to the FilmSage backend. Format:
 ## [Unreleased]
 
 ### Changed
+- Sign-in ignores capital letters in the email, and sign-up refuses an email that differs only by them.
+- Landing page: the logo's name is drawn in wider letters (Unbounded), also in the intro and sharing picture.
 - The landing and article pages use the new name, BFilm, and its bee logo.
 
 ### Added

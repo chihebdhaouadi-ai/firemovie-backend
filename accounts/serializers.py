@@ -45,7 +45,7 @@ class RegisterSerializer(serializers.ModelSerializer):
         return value
 
     def validate_email(self, value):
-        if User.objects.filter(email=value).exists():
+        if User.objects.filter(email__iexact=value).exists():
             raise serializers.ValidationError('An account with this email already exists.')
         return value
 
@@ -63,10 +63,11 @@ class LoginSerializer(serializers.Serializer):
     password = serializers.CharField()
 
     def validate(self, data):
+        # Phones like to capitalise the first letter, so case never matters.
         user = next(
             (
                 candidate
-                for candidate in User.objects.filter(email=data['email'])
+                for candidate in User.objects.filter(email__iexact=data['email'])
                 if candidate.check_password(data['password'])
             ),
             None,
