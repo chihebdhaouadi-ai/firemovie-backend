@@ -1,6 +1,7 @@
 from rest_framework import serializers
 
 from accounts.models import User
+from config.guests import shown_name
 
 from .models import FriendRequest, MovieSuggestion, Notification
 
@@ -9,6 +10,13 @@ class UserCardSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
         fields = ('id', 'username', 'avatar', 'equipped_frame')
+
+    def to_representation(self, user):
+        data = super().to_representation(user)
+        request = self.context.get('request')
+        if request is not None:
+            data['username'] = shown_name(user, request.user)
+        return data
 
 
 class MovieSuggestionPayloadSerializer(serializers.ModelSerializer):

@@ -9,6 +9,8 @@ from rest_framework import serializers
 
 from films.catalog import try_stored_film
 from accounts.models import User
+from config.feed_pages import older_than
+from config.guests import shown_name, shown_text
 from social.models import FriendRequest, Notification
 
 from .errors import TakeError
@@ -153,6 +155,8 @@ def _author_reactions(film_id, author_ids):
 
 def _saved_ids(viewer, takes):
     """Which of [takes] the viewer saved, in one query."""
+    if not viewer.is_authenticated:
+        return set()
     return set(
         SavedTake.objects.filter(user=viewer, take_id__in=[take.id for take in takes])
         .values_list('take_id', flat=True)
@@ -174,7 +178,7 @@ def _item(take, viewer, is_most_helpful=False, author_reactions=None, saved=None
         'id': take.id,
         'film_id': take.film_id,
         'author_id': take.author_id,
-        'author_name': take.author.username,
+        'author_name': shown_name(take.author, viewer),
         'author_avatar': take.author.avatar.url if take.author.avatar else None,
         'author_frame': take.author.equipped_frame,
         'is_mine': take.author_id == viewer.id,
@@ -205,7 +209,7 @@ def _item(take, viewer, is_most_helpful=False, author_reactions=None, saved=None
         'is_saved': (
             saved
             if saved is not None
-            else SavedTake.objects.filter(take=take, user=viewer).exists()
+            else take.id in _saved_ids(viewer, [take])
         ),
     }
 
@@ -310,11 +314,11 @@ def comment_item(comment, take, viewer):
     return {
         'id': comment.id,
         'author_id': comment.author_id,
-        'author_name': comment.author.username,
+        'author_name': shown_name(comment.author, viewer),
         'author_avatar': comment.author.avatar.url if comment.author.avatar else None,
         'author_frame': comment.author.equipped_frame,
         'parent_id': comment.parent_id,
-        'body': comment.body,
+        'body': shown_text(comment.body, viewer),
         'image_url': comment.image.url if comment.image else None,
         'stance': comment.stance,
         'created_at': serializers.DateTimeField().to_representation(comment.created_at),
@@ -577,10 +581,16 @@ def saved_takes(viewer, limit=100):
     return _feed_items([by_id[i] for i in ids if i in by_id], viewer)
 
 
-def explore_feed(viewer, limit=EXPLORE_LIMIT):
-    """Newest takes, questions and discussions across every film."""
+def explore_feed(viewer, before=None, tag=None, limit=EXPLORE_LIMIT):
+    """Newest takes, questions and discussions across every film, optionally
+    of one tag, or the ones older than the take with id `before`."""
+    takes = Take.objects.all()
+    if tag:
+        takes = takes.filter(tag=tag)
+    if before is not None:
+        takes = older_than(takes, Take, before)
     takes = list(
-        Take.objects.select_related('author')
+        takes.select_related('author')
         .prefetch_related('votes', 'poll_options', 'poll_votes')
         .annotate(comment_total=Count('comments'))
         .order_by('-created_at', '-id')[:limit]

@@ -1,8 +1,10 @@
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers
-from rest_framework.decorators import api_view
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.permissions import IsAuthenticatedOrReadOnly
 from rest_framework.response import Response
 
+from config.feed_pages import before_param
 from social.serializers import UserCardSerializer
 
 from . import reputation, services, translation
@@ -130,6 +132,7 @@ class TranslateBodySerializer(serializers.Serializer):
 
 
 @api_view(['GET'])
+@permission_classes([IsAuthenticatedOrReadOnly])
 def film_summary(request, film_id):
     return Response(services.summary_payload(film_id, request.user))
 
@@ -159,6 +162,7 @@ def set_reaction(request, film_id):
 
 
 @api_view(['GET', 'POST'])
+@permission_classes([IsAuthenticatedOrReadOnly])
 def film_takes(request, film_id):
     if request.method == 'GET':
         return Response(services.takes_for_film(film_id, request.user))
@@ -237,6 +241,7 @@ class ShareTakeSerializer(serializers.Serializer):
 
 
 @api_view(['GET', 'PATCH', 'DELETE'])
+@permission_classes([IsAuthenticatedOrReadOnly])
 def take_detail(request, take_id):
     take = get_object_or_404(Take.objects.select_related('author'), pk=take_id)
     if request.method == 'GET':
@@ -307,20 +312,29 @@ def vote_poll(request, take_id):
     return Response(item)
 
 
-@api_view(['GET'])
-def explore_takes(request):
-    return Response(services.explore_feed(request.user))
-
-
-@api_view(['GET'])
-def top_takes(request):
+def _tag_param(request):
     tag = request.query_params.get('tag') or None
     if tag is not None and tag not in Tag.values:
         raise TakeError(400, 'invalid_tag', 'Unknown take tag.')
-    return Response(services.top_takes(request.user, tag=tag))
+    return tag
 
 
 @api_view(['GET'])
+@permission_classes([IsAuthenticatedOrReadOnly])
+def explore_takes(request):
+    return Response(services.explore_feed(
+        request.user, before=before_param(request), tag=_tag_param(request),
+    ))
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticatedOrReadOnly])
+def top_takes(request):
+    return Response(services.top_takes(request.user, tag=_tag_param(request)))
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticatedOrReadOnly])
 def trending_topics(request):
     return Response(services.trending_topics(request.user))
 
@@ -427,6 +441,7 @@ def set_comment_vote(request, comment_id, kind):
 
 
 @api_view(['GET', 'POST'])
+@permission_classes([IsAuthenticatedOrReadOnly])
 def take_comments(request, take_id):
     take = get_object_or_404(Take.objects.select_related('author'), pk=take_id)
     if request.method == 'GET':

@@ -8,6 +8,8 @@ from rest_framework.exceptions import APIException
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from config.guests import GuestFilmsMixin
+
 from .catalog import film_backdrop_stills, film_detail, try_stored_film
 from .models import Film, FilmEntry
 from .serializers import PageParamSerializer
@@ -42,7 +44,7 @@ class QueryTooShort(APIException):
     default_detail = f'Search needs at least {MIN_QUERY_LENGTH} characters.'
 
 
-class FilmSearchView(APIView):
+class FilmSearchView(GuestFilmsMixin, APIView):
     def get(self, request):
         query = (request.query_params.get('q') or '').strip()[:MAX_QUERY_LENGTH]
         if len(query) < MIN_QUERY_LENGTH:
@@ -92,7 +94,7 @@ def _code_param(request, name, normalize):
     return normalize(raw)
 
 
-class BrowseFilmsView(APIView):
+class BrowseFilmsView(GuestFilmsMixin, APIView):
     """Most popular films, optionally for one release year or one streaming service."""
 
     def get(self, request):
@@ -122,29 +124,29 @@ class BrowseFilmsView(APIView):
         return Response({**payload, 'results': results})
 
 
-class StreamingProvidersView(APIView):
+class StreamingProvidersView(GuestFilmsMixin, APIView):
     def get(self, request):
         return Response(streaming_providers())
 
 
-class FilmGenresView(APIView):
+class FilmGenresView(GuestFilmsMixin, APIView):
     def get(self, request):
         return Response(film_genres())
 
 
-class StreamingCountriesView(APIView):
+class StreamingCountriesView(GuestFilmsMixin, APIView):
     def get(self, request):
         return Response(streaming_countries())
 
 
-class FilmDetailView(APIView):
+class FilmDetailView(GuestFilmsMixin, APIView):
     def get(self, request, film_id):
         payload = film_detail(film_id)
         memberships = lists_containing(request.user, [film_id])
         return Response({**payload, 'in_lists': memberships.get(film_id, [])})
 
 
-class FilmStillsView(APIView):
+class FilmStillsView(GuestFilmsMixin, APIView):
     def get(self, request, film_id):
         try:
             payload = film_stills(film_id)
@@ -156,12 +158,12 @@ class FilmStillsView(APIView):
         return Response(payload)
 
 
-class PersonDetailView(APIView):
+class PersonDetailView(GuestFilmsMixin, APIView):
     def get(self, request, person_id):
         return Response(person_detail(person_id))
 
 
-class WatchmodePersonDetailView(APIView):
+class WatchmodePersonDetailView(GuestFilmsMixin, APIView):
     def get(self, request, watchmode_id):
         imdb_id = person_imdb_id(int(watchmode_id))
         if imdb_id is None:
@@ -169,7 +171,7 @@ class WatchmodePersonDetailView(APIView):
         return Response(person_detail(imdb_id))
 
 
-class PopularThisWeekView(APIView):
+class PopularThisWeekView(GuestFilmsMixin, APIView):
     """Films most often added to someone's watched or watchlist this week.
 
     Counts adds across all users (no names are returned) and returns the top

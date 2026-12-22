@@ -38,6 +38,12 @@ class RegisterSerializer(serializers.ModelSerializer):
         model = User
         fields = ('username', 'email', 'password')
 
+    def validate_username(self, value):
+        # Usernames are public; an email address there would be too.
+        if '@' in value:
+            raise serializers.ValidationError('Pick a username that is not an email address.')
+        return value
+
     def validate_email(self, value):
         if User.objects.filter(email=value).exists():
             raise serializers.ValidationError('An account with this email already exists.')

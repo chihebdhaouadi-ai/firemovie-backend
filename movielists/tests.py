@@ -108,6 +108,9 @@ class MovieListTests(APITestCase):
         self.assertEqual(len(data), 30)
         self.assertNotIn('List 0', [item['name'] for item in data])
 
+        older = self.client.get(f"{URL}explore/?before={data[-1]['id']}").data['data']
+        self.assertEqual([item['name'] for item in older], ['List 0'])
+
     def test_only_the_owner_can_rename_or_delete(self):
         theirs = MovieList.objects.create(owner=self.ana, name='Ana picks')
         mine = self.post_list().data['id']
@@ -257,4 +260,27 @@ class MovieListTests(APITestCase):
         self.client.force_authenticate(None)
 
         self.assertEqual(self.client.get(URL).status_code, 401)
-        self.assertEqual(self.client.get(f'{URL}explore/').status_code, 401)
+        self.assertEqual(self.client.get(f'{URL}saved/').status_code, 401)
+        self.assertEqual(self.client.get(f'{URL}friends/').status_code, 401)
+
+    def test_guests_read_public_lists_and_change_nothing(self):
+        self.ana.username = 'ana@example.com'
+        self.ana.save()
+        theirs = MovieList.objects.create(owner=self.ana, name='Ana picks')
+        self.client.post(f'{URL}{theirs.id}/comments/', {'body': 'Nice'}, format='json')
+        self.client.force_authenticate(None)
+
+        item = self.client.get(f'{URL}explore/').data['data'][0]
+        self.assertEqual((item['liked'], item['saved'], item['is_mine']), (False, False, False))
+        self.assertEqual(item['owner']['username'], 'ana')
+        self.assertEqual(self.client.get(f'{URL}{theirs.id}/').status_code, 200)
+        comment = self.client.get(f'{URL}{theirs.id}/comments/').data['data'][0]
+        self.assertFalse(comment['is_mine'])
+
+        for method, path in (
+            ('put', 'like/'), ('put', 'save/'), ('post', 'comments/'), ('post', 'share/'),
+            ('patch', ''), ('delete', ''),
+        ):
+            response = getattr(self.client, method)(f'{URL}{theirs.id}/{path}', {}, format='json')
+            self.assertEqual(response.status_code, 401, (method, path))
+        self.assertTrue(MovieList.objects.filter(pk=theirs.pk).exists())

@@ -626,10 +626,29 @@ class WatchProvidersTests(ListApiTestCase):
         self.assertEqual(len(titles), 1)
 
 
-class CatalogAuthTests(APITestCase):
-    def test_catalog_requires_authentication(self):
-        self.assertEqual(self.client.get('/api/films/search', {'q': 'joker'}).status_code, 401)
-        self.assertEqual(self.client.get('/api/films/tt0111161/').status_code, 401)
+class CatalogGuestTests(APITestCase):
+    PAGE = {'page': 1, 'total_pages': 1, 'total_results': 1, 'results': [{'film_id': 'tt1', 'title': 'Joker'}]}
+
+    def setUp(self):
+        cache.clear()
+
+    def test_guests_can_search_and_open_a_film(self):
+        with mock.patch('films.catalog_views.search_movies', return_value=self.PAGE):
+            found = self.client.get('/api/films/search', {'q': 'joker'})
+        self.assertEqual(found.status_code, 200)
+        self.assertEqual(found.json()['results'][0]['in_lists'], [])
+        with mock.patch('films.catalog_views.film_detail', return_value={'film_id': 'tt1'}):
+            detail = self.client.get('/api/films/tt1/')
+        self.assertEqual((detail.status_code, detail.json()['in_lists']), (200, []))
+
+    def test_guests_have_a_limit_and_members_do_not(self):
+        with mock.patch('films.catalog_views.search_movies', return_value=self.PAGE), \
+                mock.patch('config.guests.GuestFilmThrottle.get_rate', return_value='2/min'):
+            codes = [self.client.get('/api/films/search', {'q': 'joker'}).status_code for _ in range(3)]
+            self.assertEqual(codes, [200, 200, 429])
+            self.client.force_authenticate(User.objects.create_user(username='vip', email='v@example.com', password='x'))
+            codes = [self.client.get('/api/films/search', {'q': 'joker'}).status_code for _ in range(3)]
+        self.assertEqual(codes, [200, 200, 200])
 
 
 @override_settings(OMDB_API_KEY='test-key', RAPIDAPI_KEY='test-key')
@@ -780,9 +799,9 @@ class PopularThisWeekTests(APITestCase):
 
         self.assertEqual(body, [])
 
-    def test_requires_login(self):
+    def test_guests_can_read_it(self):
         self.client.force_authenticate(None)
-        self.assertEqual(self.client.get(self.url).status_code, 401)
+        self.assertEqual(self.client.get(self.url).status_code, 200)
 
 
 WATCHMODE_TITLES = {
@@ -909,10 +928,11 @@ class BrowseTests(ListApiTestCase):
             response = self.client.get('/api/films/browse/')
         self.assertEqual(response.status_code, 503)
 
-    def test_browse_requires_authentication(self):
+    def test_guests_are_let_in(self):
         self.client.logout()
-        self.assertEqual(self.client.get('/api/films/browse/').status_code, 401)
-        self.assertEqual(self.client.get('/api/films/providers/').status_code, 401)
+        with override_settings(WATCHMODE_API_KEY=''):
+            # Past the account check; only the outside service is missing.
+            self.assertEqual(self.client.get('/api/films/browse/').status_code, 503)
 
 
 WATCHMODE_DETAILS = {

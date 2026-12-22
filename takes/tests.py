@@ -549,6 +549,94 @@ class TopicTests(APITestCase):
         self.assertEqual(feed[0]['film']['film_id'], 'tt0000002')
         self.assertEqual(feed[0]['tag'], 'question')
 
+    def _explore_ids(self, query=''):
+        return [item['id'] for item in self.client.get(f'/api/takes/explore/{query}').json()]
+
+    def test_explore_pages_reach_every_take_once_by_date(self):
+        now = timezone.now()
+        takes = [
+            Take.objects.create(film_id='tt1', author=self.ana, tag='question', body=f'Q{i}')
+            for i in range(65)
+        ]
+        # Dates that disagree with ids, and a few that are the same.
+        for i, take in enumerate(takes):
+            Take.objects.filter(pk=take.pk).update(created_at=now - timedelta(minutes=(i * 7) % 60))
+        seen, before = [], ''
+        for size in (30, 30, 5, 0):
+            page = self._explore_ids(before)
+            self.assertEqual(len(page), size)
+            seen += page
+            before = f'?before={seen[-1]}'
+        expected = list(Take.objects.order_by('-created_at', '-id').values_list('id', flat=True))
+        self.assertEqual(seen, expected)
+
+    def test_explore_page_after_a_deleted_take_carries_on(self):
+        ids = [
+            Take.objects.create(film_id='tt1', author=self.ana, tag='question', body=f'Q{i}').id
+            for i in range(4)
+        ]
+        Take.objects.filter(pk=ids[2]).delete()
+        self.assertEqual(self._explore_ids(f'?before={ids[2]}'), [ids[1], ids[0]])
+
+    def test_guests_read_and_change_nothing(self):
+        self.ana.username = 'ana@example.com'
+        self.ana.save()
+        FilmReaction.objects.create(film_id=FILM, user=self.ana, reaction='loved')
+        take = Take.objects.create(film_id=FILM, author=self.ana, tag='question', body='Why?')
+        poll = Take.objects.create(film_id='', author=self.ana, tag='poll', body='Pick')
+        reply = TakeComment.objects.create(take=take, author=self.ana, body='Because @ana@example.com')
+        TakeVote.objects.create(take=take, user=self.viewer, kind='like')
+        self.client.force_authenticate(None)
+
+        reads = {
+            path: self.client.get(f'/api/takes/{path}')
+            for path in (
+                'explore/', 'top/', 'topics/trending/', f'films/{FILM}/summary/',
+                f'films/{FILM}/takes/', f'takes/{take.id}/', f'takes/{take.id}/comments/',
+            )
+        }
+        for path, response in reads.items():
+            self.assertEqual(response.status_code, 200, path)
+            # An email address used as a name never leaves the server.
+            self.assertNotIn('@example.com', response.content.decode(), path)
+        item = reads[f'takes/{take.id}/'].json()
+        self.assertEqual(item['author_name'], 'ana')
+        self.assertEqual((item['is_mine'], item['my_votes'], item['is_saved']), (False, [], False))
+        self.assertEqual(item['votes']['like'], 1)
+        self.assertEqual(reads[f'films/{FILM}/summary/'].json()['my_reactions'], [])
+
+        for method, path in (
+            ('get', 'friends/takes/'), ('get', 'friends/stories/'), ('get', 'me/takes/'), ('get', 'saved/'),
+            ('get', f'films/{FILM}/friends/'), ('get', 'leaderboard/'),
+            ('post', 'topics/'), ('post', f'films/{FILM}/takes/'), ('put', f'films/{FILM}/reaction/'),
+            ('patch', f'takes/{take.id}/'), ('delete', f'takes/{take.id}/'),
+            ('post', f'takes/{take.id}/comments/'), ('put', f'takes/{take.id}/votes/like/'),
+            ('put', f'takes/{take.id}/save/'), ('post', f'takes/{take.id}/report/'),
+            ('post', f'takes/{take.id}/share/'), ('post', f'takes/{poll.id}/poll/'),
+            ('put', f'comments/{reply.id}/votes/like/'), ('post', 'translate/'),
+        ):
+            response = getattr(self.client, method)(f'/api/takes/{path}', {}, format='json')
+            self.assertEqual(response.status_code, 401, (method, path))
+        self.assertTrue(Take.objects.filter(pk=take.pk, body='Why?').exists())
+
+    def test_members_still_see_full_usernames(self):
+        self.ana.username = 'ana@example.com'
+        self.ana.save()
+        Take.objects.create(film_id=FILM, author=self.ana, tag='question', body='Why?')
+        self.assertEqual(self.client.get('/api/takes/explore/').json()[0]['author_name'], 'ana@example.com')
+
+    def test_explore_filters_by_tag(self):
+        self.post('A question', 'question', film='tt0000001')
+        self.post('A discussion', 'discussion', film='tt0000002')
+        feed = self.client.get('/api/takes/explore/?tag=question').json()
+        self.assertEqual([item['body'] for item in feed], ['A question'])
+        bad = self.client.get('/api/takes/explore/?tag=nonsense')
+        self.assertEqual((bad.status_code, bad.json()['code']), (400, 'invalid_tag'))
+
+    def test_explore_ignores_an_unusable_before(self):
+        self.post('A question', 'question', film='tt0000001')
+        for value in ('', 'abc', '-1', '9' * 40):
+            self.assertEqual(len(self._explore_ids(f'?before={value}')), 1)
 
     def test_trending_ranks_recent_topics_by_replies_and_votes(self):
         self.post('Quiet question', 'question', film='tt0000001')

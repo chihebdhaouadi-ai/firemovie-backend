@@ -1,6 +1,8 @@
 from django.db import transaction
 from django.db.models import Count, Exists, OuterRef
 
+from config.feed_pages import older_than
+from config.guests import shown_text
 from social.serializers import UserCardSerializer
 from takes.errors import TakeError
 from takes.services import friend_ids
@@ -13,6 +15,8 @@ COVER_POSTERS = 4
 
 
 def _annotated(queryset, viewer):
+    # A guest has liked and saved nothing.
+    user = viewer if viewer.is_authenticated else None
     return (
         queryset.select_related('owner')
         .prefetch_related('items')
@@ -20,8 +24,8 @@ def _annotated(queryset, viewer):
             like_count=Count('likes', distinct=True),
             comment_count=Count('comments', distinct=True),
             save_count=Count('saves', distinct=True),
-            liked=Exists(MovieListLike.objects.filter(movie_list=OuterRef('pk'), user=viewer)),
-            saved=Exists(SavedMovieList.objects.filter(movie_list=OuterRef('pk'), user=viewer)),
+            liked=Exists(MovieListLike.objects.filter(movie_list=OuterRef('pk'), user=user)),
+            saved=Exists(SavedMovieList.objects.filter(movie_list=OuterRef('pk'), user=user)),
         )
         # Grouped queries drop the model's default ordering, so say it again.
         .order_by('-created_at', '-id')
@@ -70,9 +74,13 @@ def friends_lists(viewer):
     return _annotated(MovieList.objects.filter(owner_id__in=friend_ids(viewer)), viewer)[:FRIENDS_LIMIT]
 
 
-def explore_lists(viewer):
-    """Recent public lists across the community."""
-    return _annotated(MovieList.objects.all(), viewer)[:EXPLORE_LIMIT]
+def explore_lists(viewer, before=None):
+    """Recent public lists across the community, or the ones older than the
+    list with id `before`."""
+    lists = MovieList.objects.all()
+    if before is not None:
+        lists = older_than(lists, MovieList, before)
+    return _annotated(lists, viewer)[:EXPLORE_LIMIT]
 
 
 def saved_lists(viewer, limit=100):
@@ -153,7 +161,7 @@ def comment_item(comment, request=None, viewer=None):
     return {
         'id': comment.id,
         'author': _user(comment.author, request),
-        'body': comment.body,
+        'body': comment.body if viewer is None else shown_text(comment.body, viewer),
         'parent_id': comment.parent_id,
         'image_url': comment.image.url if comment.image else None,
         'is_writer': comment.author_id == comment.movie_list.owner_id,

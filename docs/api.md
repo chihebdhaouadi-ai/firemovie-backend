@@ -67,6 +67,21 @@ Retire after the app moves to `/api/lists/`.
 | GET | `genres/` | yes | Film genres (`id`, `name`) for `browse/?genre=` |
 | GET | `countries/` | yes | Countries the Watchmode plan covers (`code`, `name`, `flag_url`) for `browse/?country=` (films streaming there) |
 
+## Reading without an account
+
+These answer `GET` without a token; everything else, and every write, returns 401
+`not_authenticated`:
+
+- Takes: `explore/`, `top/`, `topics/trending/`, `films/<id>/summary/`, `films/<id>/takes/`,
+  `takes/<id>/`, `takes/<id>/comments/`
+- Films: all of `/api/films/`. Limited per address to `GUEST_FILMS_RATE` (default `60/min`,
+  then 429), since they use paid outside services
+- Movie lists: `explore/`, `<id>/`, `<id>/comments/`
+
+The viewer's own fields (`is_mine`, `my_votes`, `my_vote`, `is_saved`, `my_reactions`,
+`in_lists`, `liked`, `saved`) are empty or false. Usernames that are email addresses are
+shortened to the part before the `@`; new accounts can't choose one.
+
 ## Takes — `/api/takes/`
 
 | Method | Path | App | Purpose |
@@ -78,7 +93,7 @@ Retire after the app moves to `/api/lists/`.
 | POST | `topics/` | yes | Create a discussion, question, poll, scene or spoiler post (optional title and `skin`, as above) |
 | GET | `topics/trending/` | yes | Trending topics |
 | GET | `top/?tag=` | yes | Top 100 takes of all time by replies (x2) and votes, optionally one tag (`review`, `question`, `discussion`, `hot_take`, `poll`, `scene`). Error `invalid_tag` |
-| GET | `explore/` | yes | Explore feed |
+| GET | `explore/?before=&tag=` | yes | Explore feed: the 30 newest takes. `before` (a take id, usually the last one shown) returns the 30 older than it; `tag` keeps one kind (as on `top/`, error `invalid_tag`). Both optional |
 | GET | `friends/takes/` | yes | Takes by friends |
 | GET | `friends/stories/` | yes | Friends' takes and comments from the last 7 days as story groups: `[{user, latest_at, items: [{kind: take\|comment, id, take_id, tag, body, spoiler, film, created_at}]}]`, newest friend first, items oldest first (max 10 per friend) |
 | GET | `me/takes/` | yes | Own takes |
@@ -128,7 +143,7 @@ heart, save, share and comment on them.
 |---|---|---|---|
 | GET, POST | `` | yes | Your lists; create `{name, films: [{film_id, title, poster_url?}]}` (1–50 films) |
 | GET | `friends/` | yes | Friends' lists |
-| GET | `explore/` | yes | 30 most recent public lists from all users |
+| GET | `explore/?before=` | yes | 30 most recent public lists from all users; `before` (a list id) returns the 30 older than it |
 | GET | `saved/` | yes | Lists you saved, newest save first |
 | GET, PATCH, DELETE | `<id>/` | yes | One list with its films; the owner renames, replaces films or deletes |
 | PUT | `<id>/like/` | yes | `{active}` — a heart, your own list included |
