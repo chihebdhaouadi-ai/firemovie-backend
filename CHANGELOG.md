@@ -12,6 +12,9 @@ All notable changes to the FilmSage backend. Format:
 - The landing and article pages use the new name, BFilm, and its bee logo.
 
 ### Added
+- Sign in with Google: `POST /api/account/google` verifies a Google ID token
+  (`GOOGLE_CLIENT_IDS`). Connecting to an existing account asks for its password once,
+  because registered emails are not verified. Migration `accounts.0005`.
 - Topics about a person (app #25): `POST /api/takes/topics/` takes `person_id`, and takes carry
   `person`. Topics can also carry a `video`, which may be what they are
   about. Migrations `films.0005`, `takes.0018`.

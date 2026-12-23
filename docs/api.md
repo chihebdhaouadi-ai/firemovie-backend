@@ -17,6 +17,7 @@ Errors from the new endpoints go through `config/exceptions.py` and look like
 |---|---|---|---|---|
 | POST | `register` | public | yes | Body `{username, email, password}` → `{token, message, status}` |
 | POST | `login` | public | yes | Body `{email, password}` → `{token, user, message, status}` |
+| POST | `google` | public | yes | Body `{id_token, password?}` → `{token, is_new, user}`. Verifies a Google ID token and signs in, or creates the account. When the email already has a password account, `409 google_password_required`: send the same token with that account's `password` once to connect them (`403 google_wrong_password`). Other errors: `google_token_invalid` (401), `google_email_unverified`, `account_disabled` (403), `google_unavailable` and `google_not_configured` (503) |
 | GET, PATCH | `profile` | token | yes | Own profile (`id, username, email, balance, bio, avatar, cover, equipped_frame, …`). PATCH multipart `bio`, `avatar`, `cover`, `equipped_frame` (errors `invalid_frame`, `frame_locked`) |
 | GET | `users/<id>` | token | yes | Public profile, including join date, stats and friendship |
 | GET | `users/<id>/content` | token | yes | Public film shelves, movie lists and takes |
