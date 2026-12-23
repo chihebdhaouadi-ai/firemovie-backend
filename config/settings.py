@@ -152,6 +152,19 @@ REST_FRAMEWORK = {
     },
 }
 
+# OAuth client ids whose Google ID tokens we accept: the web client (web and Android
+# builds) and the iOS client. They are public identifiers, not secrets.
+GOOGLE_CLIENT_IDS = [
+    client_id.strip()
+    for client_id in os.environ.get(
+        'GOOGLE_CLIENT_IDS',
+        '226149164109-cdm0kagv9u1bu1oiv2scji0142kotfmo.apps.googleusercontent.com,'
+        '226149164109-e4r533d9o5cjnhadamnaliofh4deo29h.apps.googleusercontent.com',
+    ).split(',')
+    if client_id.strip()
+]
+GOOGLE_TIMEOUT_SECONDS = 8
+
 RAPIDAPI_KEY = os.environ.get('RAPIDAPI_KEY', '')
 RAPIDAPI_HOST = 'online-movie-database.p.rapidapi.com'
 RAPIDAPI_TIMEOUT_SECONDS = 8

@@ -7,8 +7,10 @@ from rest_framework.authtoken.models import Token
 from takes import reputation
 
 from .errors import ProfileError
+from .google import sign_in_with_google, verify_id_token
 from .models import User
 from .serializers import (
+    GoogleLoginSerializer,
     LoginSerializer,
     ProfileUpdateSerializer,
     PublicProfileSerializer,
@@ -57,6 +59,21 @@ def login_view(request):
         'token': token.key,
         'user': UserSerializer(user).data,
     }, status=status.HTTP_200_OK)
+
+
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def google_login_view(request):
+    serializer = GoogleLoginSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    identity = verify_id_token(serializer.validated_data['id_token'])
+    user, is_new = sign_in_with_google(identity, serializer.validated_data['password'])
+    token, _ = Token.objects.get_or_create(user=user)
+    return Response({
+        'token': token.key,
+        'is_new': is_new,
+        'user': UserSerializer(user, context={'request': request}).data,
+    })
 
 
 @api_view(['GET', 'PATCH'])

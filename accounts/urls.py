@@ -3,6 +3,7 @@ from . import views
 
 urlpatterns = [
     path('login', views.login_view, name='login'),
+    path('google', views.google_login_view, name='google_login'),
     path('register', views.register_view, name='register'),
     path('profile', views.profile_view, name='profile'),
     path('users/<int:user_id>/content', views.public_profile_content, name='public_profile_content'),

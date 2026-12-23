@@ -78,6 +78,14 @@ class LoginSerializer(serializers.Serializer):
         return data
 
 
+class GoogleLoginSerializer(serializers.Serializer):
+    id_token = serializers.CharField(max_length=8192)
+    # Only to connect Google to an account that already has this email.
+    password = serializers.CharField(
+        required=False, allow_blank=True, default='', trim_whitespace=False,
+    )
+
+
 class ProfileUpdateSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
