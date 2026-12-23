@@ -206,7 +206,7 @@ def send_message(user, conversation_id, body, kind=Message.Kind.TEXT, reply_to=N
     _require_not_blocked(user, membership.conversation)
     body = (body or '').strip()
     # Take and list cards are only posted by the app itself (shares and mentions).
-    if kind in (Message.Kind.SYSTEM, Message.Kind.TAKE, Message.Kind.LIST) or kind not in Message.Kind.values:
+    if kind in (Message.Kind.SYSTEM, Message.Kind.TAKE, Message.Kind.LIST, Message.Kind.CHALLENGE) or kind not in Message.Kind.values:
         raise MessagingError(400, 'invalid_kind', 'Unknown message kind.')
     if kind == Message.Kind.TEXT and not body:
         raise MessagingError(400, 'empty_message', 'Write something first.')
@@ -284,6 +284,26 @@ def list_card(item):
 def post_list_card(sender, recipient_id, payload, note=''):
     """Posts a list card in the direct chat with a friend, like a take card."""
     return post_take_card(sender, recipient_id, payload, note=note, kind=Message.Kind.LIST)
+
+
+def challenge_card(item, name):
+    """The payload of a challenge card: a snapshot of it (a challenge item)."""
+    owner = item.get('owner') or {}
+    return {
+        'event': 'shared',
+        'challenge': {
+            'key': item['key'],
+            'name': (name or '')[:MAX_CARD_TEXT],
+            'owner': owner.get('username') or '',
+            'film_count': item['total'],
+            'posters': list(item.get('posters') or [])[:4],
+        },
+    }
+
+
+def post_challenge_card(sender, recipient_id, payload, note=''):
+    """Posts a challenge card in the direct chat with a friend."""
+    return post_take_card(sender, recipient_id, payload, note=note, kind=Message.Kind.CHALLENGE)
 
 
 def post_take_card(sender, recipient_id, payload, note='', kind=Message.Kind.TAKE):

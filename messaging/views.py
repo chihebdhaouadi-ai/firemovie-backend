@@ -33,6 +33,8 @@ def _snippet(message):
         comment = message.payload.get('comment') or {}
         take = message.payload.get('take') or {}
         return (comment.get('body') or take.get('title') or take.get('body') or '')[:80]
+    if message.kind == Message.Kind.CHALLENGE:
+        return (message.payload.get('challenge') or {}).get('name', '')[:80]
     if message.kind == Message.Kind.LIST:
         return (message.payload.get('list') or {}).get('name', '')[:80]
     return ''

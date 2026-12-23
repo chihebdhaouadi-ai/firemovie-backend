@@ -36,16 +36,26 @@ Errors from the new endpoints go through `config/exceptions.py` and look like
 
 ## Watch challenges — `/api/challenges/`
 
+Two kinds, both named by a key: curated ones (`batman`, `wizarding`, `hunger_games`), which
+unlock a profile frame, and the ones people make (`c12`). All of it needs an account.
+
 | Method | Path | App | Purpose |
 |---|---|---|---|
-| GET | `` | yes | List curated challenges with film details, watched progress, enrollment and completion state |
-| GET | `<key>/` | yes | One challenge; keys are `batman`, `wizarding` and `hunger_games` |
-| POST | `<key>/join/` | yes | Enroll once and add films not already watched to the user's watchlist |
+| GET | `` | yes | The curated challenges |
+| POST | `` | yes | Make one: `name`, `films` (2 to 30: `film_id`, `title`, `poster_url`), optional `description`, `visibility` (`public`, `private`). Whoever makes it takes part |
+| GET | `mine/` | yes | Those you made, joined or were invited to |
+| GET | `browse/?q=` | yes | Public ones, most joined this week first, without yours. With `q`: every word must be in the name, text, maker or a film; `match` names the film when only that matched |
+| GET | `activity/` | yes | What others did in all your challenges |
+| GET, PATCH, DELETE | `<key>/` | yes | One challenge; changing and deleting are for its maker |
+| POST, DELETE | `<key>/join/` | yes | Join (films not watched go on the watchlist) / leave (they stay there) |
+| DELETE | `<key>/invite/` | yes | Turn an invitation down |
+| POST | `<key>/share/` | yes | Chat card to friends: `recipient_ids`, `message`, `title` (for curated ones). When its maker sends it, it is also an invitation; only the maker can send a private one |
+| GET | `<key>/members/` | yes | Who takes part and how many films each has watched |
+| GET | `<key>/activity/` | yes | `joined`, `watched` (since joining) and `finished`, newest first |
 
-Watching every film in a challenge unlocks its associated profile frame. Challenge
-progress includes films watched before enrollment.
-Each challenge also carries `participants` (everyone who joined) and `recent_joins`
-(joins in the last 7 days), which the app uses for its Trending filter.
+A private challenge answers 404 to everyone but its maker, members and people invited.
+Progress includes films watched before joining. People who blocked each other do not see
+each other here. `participants` and `recent_joins` (last 7 days) come with every challenge.
 
 ## Lists — `/api/film/` (legacy, still used by Home)
 

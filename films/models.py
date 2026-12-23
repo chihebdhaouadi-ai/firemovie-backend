@@ -104,3 +104,68 @@ class ChallengeEnrollment(models.Model):
 
     def __str__(self):
         return f'{self.user_id}:{self.challenge_key}'
+
+
+class Challenge(models.Model):
+    """A watch challenge someone made. The curated ones live in
+    films/challenges.py; enrollments point at both by key."""
+
+    class Visibility(models.TextChoices):
+        PUBLIC = 'public', 'Anyone can find and join it'
+        PRIVATE = 'private', 'Only people the owner invited'
+
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='challenges',
+    )
+    name = models.CharField(max_length=80)
+    description = models.CharField(max_length=280, blank=True, default='')
+    visibility = models.CharField(
+        max_length=10, choices=Visibility.choices, default=Visibility.PUBLIC,
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'challenges'
+        ordering = ['-created_at', '-id']
+
+    @property
+    def key(self):
+        """How enrollments and addresses name it."""
+        return f'c{self.pk}'
+
+    def __str__(self):
+        return f'{self.name} ({self.owner_id})'
+
+
+class ChallengeFilm(models.Model):
+    """One film of a challenge, with the title and poster it had when added."""
+
+    challenge = models.ForeignKey(Challenge, on_delete=models.CASCADE, related_name='films')
+    film_id = models.CharField(max_length=20)
+    title = models.CharField(max_length=255)
+    poster_url = models.CharField(max_length=500, blank=True)
+    position = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        db_table = 'challenge_films'
+        ordering = ['position', 'id']
+        constraints = [
+            UniqueConstraint(fields=['challenge', 'film_id'], name='challenge_film_unique'),
+        ]
+
+
+class ChallengeInvite(models.Model):
+    """Someone the owner sent a challenge to: they may open a private one."""
+
+    challenge = models.ForeignKey(Challenge, on_delete=models.CASCADE, related_name='invites')
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='challenge_invites',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'challenge_invites'
+        constraints = [
+            UniqueConstraint(fields=['challenge', 'user'], name='challenge_invite_unique'),
+        ]

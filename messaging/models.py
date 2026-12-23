@@ -75,6 +75,8 @@ class Message(models.Model):
         TAKE = 'take', 'Take card'
         # A movie list sent to a friend.
         LIST = 'list', 'List card'
+        # A watch challenge a friend is asked to join.
+        CHALLENGE = 'challenge', 'Challenge card'
 
     conversation = models.ForeignKey(Conversation, on_delete=models.CASCADE, related_name='messages')
     # For system lines, the member who caused them.
