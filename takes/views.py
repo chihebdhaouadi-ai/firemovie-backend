@@ -1,8 +1,9 @@
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers
-from rest_framework.decorators import api_view, permission_classes
-from rest_framework.permissions import IsAuthenticatedOrReadOnly
+from rest_framework.decorators import api_view, permission_classes, throttle_classes
+from rest_framework.permissions import IsAuthenticated, IsAuthenticatedOrReadOnly
 from rest_framework.response import Response
+from rest_framework.throttling import UserRateThrottle
 
 from config.feed_pages import before_param
 from films.subjects import subject_param
@@ -517,6 +518,44 @@ def take_comments(request, take_id):
 def leaderboard(request):
     period = request.query_params.get('period', 'week')
     return Response(reputation.leaderboard_payload(request.user, period, request))
+
+
+class TranslatePageThrottle(UserRateThrottle):
+    """Every text costs credit at OpenRouter. This is some fifty long pages."""
+
+    scope = 'translate_page'
+    rate = '120/hour'
+
+
+class TranslatePageSerializer(serializers.Serializer):
+    target_language = serializers.ChoiceField(choices=list(translation.LANGUAGE_NAMES))
+    keys = serializers.ListField(
+        child=serializers.CharField(max_length=40),
+        allow_empty=False, max_length=translation.MAX_PARTS,
+    )
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+@throttle_classes([TranslatePageThrottle])
+def translate_page(request, take_id):
+    """Translates parts of a take's page. Answers {"parts": {key: {text, source_language}}}."""
+    take = get_object_or_404(Take, pk=take_id)
+    serializer = TranslatePageSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    keys = serializer.validated_data['keys']
+    if not translation.available():
+        texts = translation.page_texts(take, keys)
+        if not texts:
+            return Response({'parts': {}})
+        # The edge Worker (edge/src/translate.ts) translates these when it gets this code.
+        return Response({
+            'code': 'translation_unavailable',
+            'detail': 'Translation is not available.',
+            'texts': texts,
+        }, status=503)
+    parts = translation.translate_page(take, keys, serializer.validated_data['target_language'])
+    return Response({'parts': parts})
 
 
 @api_view(['POST'])

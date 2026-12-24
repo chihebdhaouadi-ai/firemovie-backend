@@ -2,7 +2,7 @@ import { createExecutionContext } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { DAILY_LIMIT, Translations, parseReply, translate } from "../src/translate";
+import { DAILY_LIMIT, TRANSLATE_PAGE_PATH, Translations, parseReply, translate } from "../src/translate";
 
 const URL_ = "https://bfilm-api.example.workers.dev/api/takes/translate/";
 const GOOD = '{"source_language": "fr", "translation": "Very good film"}';
@@ -155,5 +155,70 @@ describe("translation", () => {
 
   it("reads a reply wrapped in a code fence", () => {
     expect(parseReply("```json\n" + GOOD + "\n```")).toEqual({ text: "Very good film", source_language: "fr" });
+  });
+});
+
+describe("a whole page", () => {
+  const withTexts = (texts: Record<string, string>) => () =>
+    Response.json({ code: "translation_unavailable", detail: "-", texts }, { status: 503 });
+  const fail = (...words: string[]) =>
+    run.mockImplementation(async (_: string, input: { messages: { content: string }[] }) => {
+      if (words.some((word) => input.messages[1].content.includes(word))) throw new Error("busy");
+      return { choices: [{ message: { content: GOOD } }] };
+    });
+
+  it("is only the address of a take's page", () => {
+    expect(TRANSLATE_PAGE_PATH.test("/api/takes/12/translate/")).toBe(true);
+    for (const path of ["/api/takes/translate/", "/api/takes/x/translate/", "/api/takes/1/translate/2/"]) {
+      expect(TRANSLATE_PAGE_PATH.test(path)).toBe(false);
+    }
+  });
+
+  it("answers every part by its key, each asked for alone", async () => {
+    const response = await ask({ django: withTexts({ title: "Titre", "comment:3": "Bonjour" }) });
+    expect(await response.json()).toEqual({
+      parts: {
+        title: { text: "Very good film", source_language: "fr" },
+        "comment:3": { text: "Very good film", source_language: "fr" },
+      },
+    });
+    expect(run).toHaveBeenCalledTimes(2);
+    for (const [, { messages }] of run.mock.calls) {
+      expect(messages[1].content.includes("Titre")).not.toBe(messages[1].content.includes("Bonjour"));
+    }
+  });
+
+  it("leaves out what fails and keeps the rest", async () => {
+    fail("Titre");
+    const response = await ask({ django: withTexts({ title: "Titre", body: "Texte" }) });
+    expect(response.status).toBe(200);
+    expect(Object.keys((await response.json<{ parts: object }>()).parts)).toEqual(["body"]);
+  });
+
+  it("is a failure when nothing worked", async () => {
+    fail("Titre", "Texte");
+    const response = await ask({ django: withTexts({ title: "Titre", body: "Texte" }) });
+    expect(response.status).toBe(502);
+    expect(await response.json()).toMatchObject({ code: "translation_failed" });
+  });
+
+  it("counts every new part toward the member's day", async () => {
+    const texts = Object.fromEntries(Array.from({ length: 24 }, (_, i) => [`comment:${i}`, `Mot ${i}`]));
+    let translated = 0;
+    let last: Response | undefined;
+    for (let page = 0; page < 9; page++) {
+      last = await ask({ token: "Token reader", django: withTexts(texts) });
+      if (last.ok) translated += Object.keys((await last.clone().json<{ parts: object }>()).parts).length;
+    }
+    expect(translated).toBe(DAILY_LIMIT);
+    last = await ask({ token: "Token reader", django: withTexts(texts) });
+    expect(last.status).toBe(429);
+    expect(await last.json()).toMatchObject({ code: "too_many_translations" });
+  });
+
+  it("never takes on more than a request may hold", async () => {
+    const texts = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`comment:${i}`, `Mot ${i}`]));
+    await ask({ token: "Token big", django: withTexts(texts) });
+    expect(run).toHaveBeenCalledTimes(24);
   });
 });

@@ -25,4 +25,5 @@ urlpatterns = [
     path('comments/<int:comment_id>/votes/<str:kind>/', views.set_comment_vote, name='takes_comment_vote'),
     path('leaderboard/', views.leaderboard, name='takes_leaderboard'),
     path('translate/', views.translate, name='takes_translate'),
+    path('<int:take_id>/translate/', views.translate_page, name='takes_translate_page'),
 ]

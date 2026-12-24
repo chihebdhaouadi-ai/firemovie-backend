@@ -1,7 +1,7 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 
 import { cacheControlFor, isPublicRead } from "./policy";
-import { TRANSLATE_PATH, translate } from "./translate";
+import { TRANSLATE_PAGE_PATH, TRANSLATE_PATH, translate } from "./translate";
 
 export { TranslationQuota, Translations } from "./translate";
 
@@ -75,7 +75,8 @@ async function answer(request: Request, env: Env, ctx: ExecutionContext): Promis
   }
   const target = env.ORIGIN + url.pathname + url.search;
   const headers = visitorHeaders(request.headers);
-  if (request.method === "POST" && url.pathname === TRANSLATE_PATH) {
+  const translates = url.pathname === TRANSLATE_PATH || TRANSLATE_PAGE_PATH.test(url.pathname);
+  if (request.method === "POST" && translates) {
     headers.delete("Content-Length"); // set again from the body read there
     const response = await translate(request, ctx, (body) =>
       fetch(target, { method: "POST", headers, body, redirect: "manual" }),

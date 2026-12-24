@@ -135,7 +135,8 @@ All outbound calls use `urllib` with timeouts and are cached in Django's cache.
   member and the text. Without an OpenRouter key Django answers 503 `translation_unavailable`, and the
   Worker then translates with Workers AI (Gemma 4 26B). Translations are cached for 30 days and
   shared, keyed by a hash of text and language. `TranslationQuota`, a Durable Object, lets each member
-  ask for 200 new ones a day. The free allowance is 10,000 neurons a day, about
+  ask for 200 new ones a day. For "Translate all" (`<id>/translate/`, #68) Django sends the page's
+  words with the 503, and the Worker translates them six at a time. The free allowance is 10,000 neurons a day, about
   4,000 short posts; past it the answer is 502 `translation_failed` until 00:00 UTC, never a bill.
 - **Keep awake.** A cron calls `/join/` (no database) every 10 minutes, except 02:00 to 04:59 UTC,
   which leaves room in Render's 750 free hours a month. In that pause Render may sleep.
