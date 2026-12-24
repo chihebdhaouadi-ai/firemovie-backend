@@ -12,6 +12,10 @@ All notable changes to the FilmSage backend. Format:
 - The landing and article pages use the new name, BFilm, and its bee logo.
 
 ### Added
+- `DEMO_BATCH=1` (test deployments only, #50): the next deploy removes the four older demo accounts and
+  loads fifty labelled demo accounts that debate 144 films, with collections, follows and made-up
+  likes. `seed_trending_conversations --remove` takes them out again.
+- `remove_demo_accounts`: removes the four older demo accounts. Previews unless `--confirm`.
 - Explore takes and lists can be narrowed to a film (`?film=`) or a person (`?person=`) (#48).
 - Challenges people make: public or private, with invitations by chat, joining and leaving, members, activity and search (`/api/challenges/`). Migrations `films.0006` and `messaging.0007`.
 - Sign in with Google: `POST /api/account/google` verifies a Google ID token
