@@ -603,10 +603,16 @@ def _with_tag(takes, tag):
     return takes.filter(tag=tag)
 
 
-def explore_feed(viewer, before=None, tag=None, limit=EXPLORE_LIMIT):
+def explore_feed(viewer, before=None, tag=None, subject=None, limit=EXPLORE_LIMIT):
     """Newest takes, questions and discussions across every film, optionally
-    of one tag, or the ones older than the take with id `before`."""
+    of one tag or about one film or person, or the ones older than the take
+    with id `before`."""
     takes = _with_tag(Take.objects.all(), tag)
+    if subject is not None:
+        about = Q(film_id__in=subject.film_ids)
+        if subject.person_id is not None:
+            about |= Q(person__imdb_id=subject.person_id)
+        takes = takes.filter(about)
     if before is not None:
         takes = older_than(takes, Take, before)
     takes = list(

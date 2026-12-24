@@ -106,7 +106,7 @@ shortened to the part before the `@`; new accounts can't choose one.
 | POST | `topics/` | yes | Create a discussion, question, poll or scene. Needs a `body` (≤ 280) and a `film_id`, a `person_id` (IMDb `nm…`), a `video` (multipart; MP4, MOV or WebM up to 50 MB) or an `image`; polls stand on their own, scenes need a film. Optional `title` (the app always asks for one). `hot_take` from older apps is saved as a discussion, and `tag=discussion` lists include old hot takes. Every take carries `person` (`{person_id, name, job, photo_url}` or null) and `video_url`. Errors `topic_needs_subject`, `one_subject`, `one_attachment`, `invalid_video`, `video_too_large`, `person_not_found` |
 | GET | `topics/trending/` | yes | Trending topics |
 | GET | `top/?tag=` | yes | Top 100 takes of all time by replies (x2) and votes, optionally one tag (`review`, `question`, `discussion`, `hot_take`, `poll`, `scene`). Error `invalid_tag` |
-| GET | `explore/?before=&tag=` | yes | Explore feed: the 30 newest takes. `before` (a take id, usually the last one shown) returns the 30 older than it; `tag` keeps one kind (as on `top/`, error `invalid_tag`). Both optional |
+| GET | `explore/?before=&tag=&film=&person=` | yes | Explore feed: the 30 newest takes. `film` (`tt…`) keeps posts on that film; `person` (`nm…`) keeps topics about them and posts on films they made or played in, as far as is known (IMDb's known-for films, and directors of films stored here). `before` (a take id, usually the last one shown) returns the 30 older than it; `tag` keeps one kind (as on `top/`, error `invalid_tag`). Both optional |
 | GET | `friends/takes/` | yes | Takes by friends |
 | GET | `friends/stories/` | yes | Friends' takes and comments from the last 7 days as story groups: `[{user, latest_at, items: [{kind: take\|comment, id, take_id, tag, body, spoiler, film, created_at}]}]`, newest friend first, items oldest first (max 10 per friend) |
 | GET | `me/takes/` | yes | Own takes |
@@ -156,7 +156,7 @@ heart, save, share and comment on them.
 |---|---|---|---|
 | GET, POST | `` | yes | Your lists; create `{name, films: [{film_id, title, poster_url?}]}` (1–50 films) |
 | GET | `friends/` | yes | Friends' lists |
-| GET | `explore/?before=` | yes | 30 most recent public lists from all users; `before` (a list id) returns the 30 older than it |
+| GET | `explore/?before=&film=&person=` | yes | 30 most recent public lists from all users; `film` or `person` keeps lists with that film, or one of that person's, in them; `before` (a list id) returns the 30 older than it |
 | GET | `saved/` | yes | Lists you saved, newest save first |
 | GET, PATCH, DELETE | `<id>/` | yes | One list with its films; the owner renames, replaces films or deletes |
 | PUT | `<id>/like/` | yes | `{active}` — a heart, your own list included |

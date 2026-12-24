@@ -6,6 +6,7 @@ from rest_framework.response import Response
 
 from config.feed_pages import before_param
 from films.movie_source import IMDB_ID_PATTERN
+from films.subjects import subject_param
 from takes.errors import TakeError
 from takes.views import MAX_TOPIC_IMAGE_BYTES, TOPIC_IMAGE_TYPES
 
@@ -120,7 +121,9 @@ def friends_lists(request):
 def explore_lists(request):
     """Recent public lists across the community."""
     return Response({
-        'data': [services.list_item(item, request.user, request) for item in services.explore_lists(request.user, before_param(request))],
+        'data': [services.list_item(item, request.user, request) for item in services.explore_lists(
+            request.user, before_param(request), subject_param(request),
+        )],
     })
 
 

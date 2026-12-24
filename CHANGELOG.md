@@ -12,6 +12,7 @@ All notable changes to the FilmSage backend. Format:
 - The landing and article pages use the new name, BFilm, and its bee logo.
 
 ### Added
+- Explore takes and lists can be narrowed to a film (`?film=`) or a person (`?person=`) (#48).
 - Challenges people make: public or private, with invitations by chat, joining and leaving, members, activity and search (`/api/challenges/`). Migrations `films.0006` and `messaging.0007`.
 - Sign in with Google: `POST /api/account/google` verifies a Google ID token
   (`GOOGLE_CLIENT_IDS`). Connecting to an existing account asks for its password once,

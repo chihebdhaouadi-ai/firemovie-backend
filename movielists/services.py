@@ -74,10 +74,16 @@ def friends_lists(viewer):
     return _annotated(MovieList.objects.filter(owner_id__in=friend_ids(viewer)), viewer)[:FRIENDS_LIMIT]
 
 
-def explore_lists(viewer, before=None):
-    """Recent public lists across the community, or the ones older than the
-    list with id `before`."""
+def explore_lists(viewer, before=None, subject=None):
+    """Recent public lists across the community, optionally with one film or
+    one of a person's films in them, or the ones older than the list with id
+    `before`."""
     lists = MovieList.objects.all()
+    if subject is not None:
+        # Apart from the main query, which counts hearts and comments.
+        lists = lists.filter(pk__in=MovieListItem.objects.filter(
+            film_id__in=subject.film_ids,
+        ).values('movie_list'))
     if before is not None:
         lists = older_than(lists, MovieList, before)
     return _annotated(lists, viewer)[:EXPLORE_LIMIT]
