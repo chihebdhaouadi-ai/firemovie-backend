@@ -30,7 +30,7 @@ class UpcomingFilmsApiTests(TestCase):
 
     def setUp(self):
         # What Watchmode knows has its own tests.
-        quiet = mock.patch('upcoming.coming._refresh_quietly')
+        quiet = mock.patch('upcoming.coming.Thread')
         quiet.start()
         self.addCleanup(quiet.stop)
         today = timezone.localdate()
@@ -72,6 +72,9 @@ class ComingFilmsTests(TestCase):
 
     def setUp(self):
         cache.clear()
+        rest = mock.patch('upcoming.coming.REST_SECONDS', 0)
+        rest.start()
+        self.addCleanup(rest.stop)
         self.today = timezone.localdate()
         day = lambda **ahead: self.today + datetime.timedelta(**ahead)
         # film id: (title, release date in Watchmode, premiere in OMDb)
@@ -83,7 +86,6 @@ class ComingFilmsTests(TestCase):
             'tt0000005': ('No date', None, None),
         }
         self.answers = {'types': 0}
-        self.whole = True
 
     def watchmode(self, path, params):
         self.answers['types'] += 1
@@ -99,7 +101,7 @@ class ComingFilmsTests(TestCase):
     def reading(self):
         complete = lambda rows: (
             [{**row, 'poster_url': 'https://p/1.jpg'} for row in rows if row['title'] != 'No cover'],
-            self.whole,
+            True,
         )
         return (
             mock.patch('upcoming.coming._watchmode_get', side_effect=self.watchmode),
@@ -109,7 +111,10 @@ class ComingFilmsTests(TestCase):
 
     def ask(self):
         watchmode, complete, premiere = self.reading()
-        with watchmode, complete, premiere:
+        # The background reading, done here and now: a thread would not see the
+        # test's database.
+        now = lambda target, daemon: mock.Mock(start=coming._refresh_quietly)
+        with watchmode, complete, premiere, mock.patch('upcoming.coming.Thread', side_effect=now):
             return self.client.get('/api/upcoming/').json()
 
     def test_lists_films_with_a_cover_and_a_date_soonest_first(self):
@@ -148,21 +153,42 @@ class ComingFilmsTests(TestCase):
 
     def test_without_the_source_the_list_is_empty_not_an_error(self):
         with mock.patch('upcoming.coming._watchmode_get', side_effect=MovieSourceUnavailable()):
+            coming._refresh_quietly()
+        with mock.patch('upcoming.coming.Thread'):
             response = self.client.get('/api/upcoming/')
         self.assertEqual((response.status_code, response.json()), (200, []))
+
+    def test_nobody_waits_for_the_first_list(self):
+        with mock.patch('upcoming.coming.Thread') as thread, \
+                mock.patch('upcoming.coming._watchmode_get') as source:
+            self.assertEqual(self.client.get('/api/upcoming/').json(), [])
+            # And the next visitors do not start it again.
+            self.client.get('/api/upcoming/')
+        thread.return_value.start.assert_called_once_with()
+        source.assert_not_called()
+
+    def test_stops_asking_at_the_daily_limit(self):
+        self.known = {f'tt000000{n}': (f'Film {n}', self.today + datetime.timedelta(days=n), None)
+                      for n in range(1, 10)}
+        watchmode, _, premiere = self.reading()
+        first = lambda rows: ([{**row, 'poster_url': 'https://p/1.jpg'} for row in rows], True)
+        answers = [first, lambda rows: ([], False)]
+        with watchmode, premiere, mock.patch(
+            'upcoming.coming.complete_films', side_effect=lambda rows: answers.pop(0)(rows),
+        ):
+            coming.refresh()
+        # The four known so far are kept; the last one was never asked for.
+        self.assertEqual(ComingFilm.objects.count(), 4)
+        self.assertEqual(answers, [])
 
     def test_half_a_list_removes_nothing_and_is_asked_again_soon(self):
         self.ask()
         ComingFilm.objects.update(checked_at=timezone.now() - coming.FRESH_FOR * 2)
-        # The source reaches its daily limit after the first film.
-        self.whole = False
-        self.known = {'tt0000002': self.known['tt0000002']}
-        for part in self.reading():
-            part.start()
-            self.addCleanup(part.stop)
-        coming.refresh()
+        near = {'film_id': 'tt0000002', 'title': 'Near', 'poster_url': 'https://p/1.jpg',
+                'release_date': self.known['tt0000002'][1]}
+        with mock.patch('upcoming.coming._read', return_value=([near], False)):
+            coming.refresh()
         self.assertEqual(ComingFilm.objects.count(), 2)
-        newest = ComingFilm.objects.order_by('-checked_at').first().checked_at
-        fresh_until = newest + coming.FRESH_FOR
+        fresh_until = ComingFilm.objects.order_by('-checked_at').first().checked_at + coming.FRESH_FOR
         self.assertGreater(fresh_until, timezone.now())
         self.assertLess(fresh_until, timezone.now() + coming.RETRY_AFTER * 2)
