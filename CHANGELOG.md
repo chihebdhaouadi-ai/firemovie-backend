@@ -18,6 +18,7 @@ All notable changes to the FilmSage backend. Format:
 - A film id OMDb has nothing on answers 404 `film_not_found` instead of 502 (#56).
 
 ### Added
+- Demo batch: film analysis and nested debates on 87 more films from the Top 250.
 - `/api/account/users/<id>/activity`: what someone watched, wrote, commented, liked and listed, by date, for their friends and themselves only, with the films both have watched (#64).
 - `/api/upcoming/` lists films that are not out yet from Watchmode, with exact dates, covers and each film's id, kept in the database and read again every 5 days (#58). Migration `upcoming.0002`. Films typed in by staff still show.
 - `/api/films/popular/friends/`: films popular with your own friends, with how many of them (#58).
