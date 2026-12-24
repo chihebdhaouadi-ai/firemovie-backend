@@ -12,6 +12,7 @@ All notable changes to the FilmSage backend. Format:
 - The landing and article pages use the new name, BFilm, and its bee logo.
 
 ### Fixed
+- Coming films: when a source reaches its daily limit halfway, what is known stays and the list is read again two hours later instead of after 5 days (#58).
 - Search and suggestions only list films with a cover that loads and a page with data; well-known films fill the gaps, so "fight" finds Fight Club (#56).
 - A film id OMDb has nothing on answers 404 `film_not_found` instead of 502 (#56).
 
