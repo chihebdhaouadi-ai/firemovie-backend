@@ -4,6 +4,8 @@ from pathlib import Path
 
 import dj_database_url
 from django.core.exceptions import ImproperlyConfigured
+from redis.backoff import NoBackoff
+from redis.retry import Retry
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -190,6 +192,29 @@ CACHES = {
         'LOCATION': 'filmwise-default',
     }
 }
+# Counts for the guest limit (config/guests.py). Redis lets all workers share them;
+# without it they are in the cache above, one count per process.
+CACHES['guest_limits'] = CACHES['default']
+if REDIS_URL and not RUNNING_TESTS:
+    CACHES['guest_limits'] = {
+        'BACKEND': 'django.core.cache.backends.redis.RedisCache',
+        'LOCATION': REDIS_URL,
+        'KEY_PREFIX': 'guest_limits',
+        # Give up quickly: a page must not wait for a Redis that is down.
+        'OPTIONS': {
+            'socket_connect_timeout': 1,
+            'socket_timeout': 1,
+            'retry': Retry(NoBackoff(), 0),
+        },
+    }
+
+# Whether every request comes through Cloudflare, so its CF- headers can be trusted.
+# True on Render, which sets RENDER itself.
+BEHIND_CLOUDFLARE = (
+    os.environ.get('BEHIND_CLOUDFLARE') or os.environ.get('RENDER', '')
+).lower() in ('true', '1')
+# The Cloudflare zone of our edge Worker: only it may tell us who the visitor is.
+EDGE_WORKER_ZONE = os.environ.get('EDGE_WORKER_ZONE', 'chiheb-dhaouadi.workers.dev')
 
 CORS_ALLOW_ALL_ORIGINS = True
 

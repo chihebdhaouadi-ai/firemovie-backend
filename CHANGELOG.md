@@ -12,6 +12,7 @@ All notable changes to the FilmSage backend. Format:
 - The landing and article pages use the new name, BFilm, and its bee logo.
 
 ### Fixed
+- The guest limit on film reads works in production: one count per visitor, directly on Render or through the edge Worker, that a forged `X-Forwarded-For` does not reset. The workers share the counts in Redis (`REDIS_URL`) (#62).
 - Coming films are read in the background, a few at a time, so no visitor waits and the feed is not starved. At a source's daily limit the reading stops, what is known stays, and it is tried again two hours later (#58).
 - Search and suggestions only list films with a cover that loads and a page with data; well-known films fill the gaps, so "fight" finds Fight Club (#56).
 - A film id OMDb has nothing on answers 404 `film_not_found` instead of 502 (#56).
