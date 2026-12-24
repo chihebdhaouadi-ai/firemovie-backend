@@ -5,6 +5,7 @@ from rest_framework.permissions import IsAuthenticatedOrReadOnly
 from rest_framework.response import Response
 
 from config.feed_pages import before_param
+from films.subjects import subject_param
 from social.serializers import UserCardSerializer
 
 from . import reputation, services, translation
@@ -361,6 +362,7 @@ def _tag_param(request):
 def explore_takes(request):
     return Response(services.explore_feed(
         request.user, before=before_param(request), tag=_tag_param(request),
+        subject=subject_param(request),
     ))
 
 
