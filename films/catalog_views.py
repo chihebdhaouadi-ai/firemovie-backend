@@ -5,10 +5,12 @@ from django.core.cache import cache
 from django.db.models import Count, Max
 from django.utils import timezone
 from rest_framework.exceptions import APIException
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from config.guests import GuestFilmsMixin
+from takes.services import friend_ids
 
 from .catalog import film_backdrop_stills, film_detail, try_stored_film
 from .models import Film, FilmEntry
@@ -32,6 +34,7 @@ from .watchmode import (
 
 POPULAR_WINDOW = timedelta(days=7)
 POPULAR_LIMIT = 10
+FRIENDS_LIMIT = 20
 POPULAR_CACHE_KEY = 'films:popular_this_week'
 POPULAR_CACHE_SECONDS = 60 * 10
 
@@ -190,6 +193,30 @@ class WatchmodePersonDetailView(GuestFilmsMixin, APIView):
         return Response(person_detail(imdb_id))
 
 
+def _with_details(rows, count):
+    """Each row's film with its title and cover, and how often it was counted.
+    Films nothing is known about are left out."""
+    stored = {
+        film.imdb_id: film
+        for film in Film.objects.filter(imdb_id__in=[row['film_id'] for row in rows])
+    }
+    results = []
+    for row in rows:
+        # Films are stored the first time someone opens them, so a popular
+        # film may still need its details fetched here (once).
+        film = stored.get(row['film_id']) or try_stored_film(row['film_id'])
+        if film is None:
+            continue
+        results.append({
+            'film_id': film.imdb_id,
+            'title': film.title,
+            'year': film.year,
+            'poster_url': film.poster_url,
+            count: row[count],
+        })
+    return results
+
+
 class PopularThisWeekView(GuestFilmsMixin, APIView):
     """Films most often added to someone's watched or watchlist this week.
 
@@ -212,25 +239,22 @@ class PopularThisWeekView(GuestFilmsMixin, APIView):
             .annotate(adds=Count('id'), latest=Max('created_at'))
             .order_by('-adds', '-latest')[:POPULAR_LIMIT]
         )
-        stored = {
-            film.imdb_id: film
-            for film in Film.objects.filter(imdb_id__in=[row['film_id'] for row in rows])
-        }
-
-        results = []
-        for row in rows:
-            # Films are stored the first time someone opens them, so a popular
-            # film may still need its details fetched here (once).
-            film = stored.get(row['film_id']) or try_stored_film(row['film_id'])
-            if film is None:
-                continue
-            results.append({
-                'film_id': film.imdb_id,
-                'title': film.title,
-                'year': film.year,
-                'poster_url': film.poster_url,
-                'adds': row['adds'],
-            })
-
+        results = _with_details(rows, 'adds')
         cache.set(POPULAR_CACHE_KEY, results, POPULAR_CACHE_SECONDS)
         return Response(results)
+
+
+class PopularWithFriendsView(APIView):
+    """Films the viewer's friends have watched, keep for later or put in their
+    top 5, the ones most friends share first. Says how many friends, not who."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        rows = list(
+            FilmEntry.objects.filter(user_id__in=friend_ids(request.user))
+            .values('film_id')
+            .annotate(friends=Count('user_id', distinct=True), latest=Max('created_at'))
+            .order_by('-friends', '-latest')[:FRIENDS_LIMIT]
+        )
+        return Response(_with_details(rows, 'friends'))

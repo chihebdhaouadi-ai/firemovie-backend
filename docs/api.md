@@ -75,6 +75,7 @@ Retire after the app moves to `/api/lists/`.
 | GET | `<film_id>/` | yes | Film detail (cached in the `Film` table) plus `trailer_youtube_id` (Watchmode trailer, else KinoCheck by IMDb id, cached 7 days), `trailer_url`, `cast` (`name`, `role`), `crew` (`name`, `job`) and `watch_providers.available` (`name`, `type` sub/free/tve/rent/buy, `url`, `logo_url`, `price`) from Watchmode, cached 3 days (4 credits per uncached film). Falls back to the RapidAPI lookup for providers when Watchmode has none |
 | GET | `<film_id>/stills/` | yes | Still images |
 | GET | `popular/` | yes | Popular this week (by FilmSage activity) |
+| GET | `popular/friends/` | yes | Films popular with your friends (watched, watchlist or top 5), the ones most friends share first; `friends` is how many. Not for guests |
 | GET | `browse/?page=&year=&provider=&genre=&language=&country=` | yes | Most popular films from Watchmode (posters from OMDb), optionally by release year and/or streaming service (subscription, `STREAMING_COUNTRY`). Same shape as `search`. Errors `invalid_browse_filter`, `movie_source_not_configured` (no `WATCHMODE_API_KEY`) |
 | GET | `providers/` | yes | Subscription streaming services in `STREAMING_COUNTRY` (`id`, `name`, `logo_url`) for `browse/?provider=` |
 | GET | `genres/` | yes | Film genres (`id`, `name`) for `browse/?genre=` |
@@ -222,7 +223,7 @@ also removes its reactions).
 | Method | Path | Auth | App | Purpose |
 |---|---|---|---|---|
 | GET | `/api/articles/` | public | yes | Published staff articles plus imdb232 movie news (cached 30 min) |
-| GET | `/api/upcoming/` | public | yes | Published upcoming films |
+| GET | `/api/upcoming/` | public | yes | Films not out yet, soonest first (20 at most): published ones typed in by staff (`film_id` null) and ones from Watchmode. Fields `id`, `title`, `poster_url`, `release_date`, `description`, `film_id` |
 | GET | `/api/review/get_review` | public | no (legacy) | Old reviews |
 | POST | `/api/review/add_review` | token | no (legacy) | Old reviews |
 | GET | `/articles/<slug>/`, `/articles/<slug>/body/` | public | web | Article HTML pages |
