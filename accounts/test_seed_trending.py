@@ -17,7 +17,7 @@ from films.models import Film, FilmEntry
 from films.movie_source import MovieSourceUnavailable
 from movielists.models import MovieList, MovieListItem, MovieListLike
 from social.models import Follow
-from takes.models import PollVote, Take, TakeComment, TakeCommentVote, TakeVote
+from takes.models import FilmReaction, PollVote, Take, TakeComment, TakeCommentVote, TakeVote
 
 User = get_user_model()
 
@@ -122,6 +122,41 @@ class SeedTrendingConversationsTests(TestCase):
         self.assertEqual((matrix.poster_url, matrix.overview), ('https://example.com/new.jpg', 'A plot.'))
         self.assertFalse(MovieListItem.objects.exclude(poster_url='https://example.com/new.jpg').exists())
         self.assertFalse(Film.objects.filter(overview='').exists())
+
+    def test_a_rerun_adds_only_what_is_new(self, _film):
+        self.run_seed()
+        deep = Take.objects.filter(film_id=seed.FILMS['the_father'][0])
+        # As if these posts had been written after the accounts were made.
+        FilmReaction.objects.filter(film_id=seed.FILMS['the_father'][0]).delete()
+        deep.delete()
+        MovieList.objects.filter(name__startswith='Films that need a long talk').delete()
+        kept = Take.objects.first()
+        person = User.objects.create_user('person', 'person@example.org', 'a-test-pass-1')
+        reply = TakeComment.objects.create(take=kept, author=person, body='A real reply')
+        self.run_seed()
+        self.assertEqual(Take.objects.count(), len(seed.POSTS))
+        self.assertEqual(MovieList.objects.count(), len(seed.COLLECTIONS))
+        self.assertTrue(TakeComment.objects.filter(pk=reply.pk).exists())
+        self.run_seed()
+        self.assertEqual(Take.objects.count(), len(seed.POSTS))
+
+    def test_answers_hang_under_the_line_they_answer(self, _film):
+        self.run_seed()
+        deep = TakeComment.objects.filter(take__film_id=seed.FILMS['the_father'][0], parent__parent__isnull=False)
+        self.assertTrue(deep.exists())
+        for comment in deep.select_related('parent'):
+            self.assertNotEqual(comment.author_id, comment.parent.author_id)
+            self.assertGreater(comment.created_at, comment.parent.created_at)
+        flat = TakeComment.objects.filter(take__film_id=seed.FILMS['inception'][0], parent__parent__isnull=False)
+        self.assertFalse(flat.exists())
+
+    def test_long_threads_have_several_people(self, _film):
+        threads = [thread for post in seed.POSTS for thread in post['threads'] if len(thread) >= 6]
+        self.assertGreaterEqual(len(threads), 25)
+        for thread in threads:
+            self.assertGreaterEqual(len({name for name, _said in thread}), 2)
+            for (one, _), (two, _) in zip(thread, thread[1:]):
+                self.assertNotEqual(one, two)
 
     def test_runs_once_and_remove_only_deletes_its_own(self, _film):
         other = User.objects.create_user('someone', 'someone@example.com', 'a-test-pass-1')

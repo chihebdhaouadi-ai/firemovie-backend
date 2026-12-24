@@ -11,7 +11,11 @@ same way each time.
     - comment > answer > answer + somebody else
 
 In a thread the writer of the post and the person who commented answer each
-other in turn; + is a third person joining in.
+other in turn. + is somebody new joining in, and ~ is yet another person answering
+them; the next > is then the one who joined in.
+
+In files whose name starts with z_, every answer hangs under the line it answers;
+in the others all answers hang under the comment.
 """
 
 import random
@@ -35,7 +39,7 @@ def read_posts(usernames, taken_reviews):
             elif line.startswith('- '):
                 posts[-1]['threads'].append(_thread(line[2:], posts[-1]['author'], usernames, rng))
             elif line.strip():
-                posts.append(_post(line, film, usernames, taken, rng))
+                posts.append({**_post(line, film, usernames, taken, rng), 'nested': path.name.startswith('z_')})
     return posts
 
 
@@ -57,15 +61,27 @@ def _post(line, film, usernames, taken, rng):
 
 
 def _thread(line, author, usernames, rng):
-    parts = re.split(r' ([>+]) ', line.strip())
+    parts = re.split(r' ([>+~]) ', line.strip())
     opener = rng.choice([name for name in usernames if name != author])
     thread, turn, joined = [(opener, parts[0])], [author, opener], {author, opener}
+    guest = second = None
+    previous = ''
+
+    def newcomer():
+        name = rng.choice([name for name in usernames if name not in joined])
+        joined.add(name)
+        return name
+
     for sign, said in zip(parts[1::2], parts[2::2]):
         if sign == '+':
-            name = rng.choice([name for name in usernames if name not in joined])
-            joined.add(name)
+            name = guest = newcomer()
+        elif sign == '~':
+            name = second = second or newcomer()
+        elif previous == '~' and guest:
+            name = guest
         else:
             name = turn[0]
             turn.reverse()
         thread.append((name, said.strip()))
+        previous = sign
     return thread
