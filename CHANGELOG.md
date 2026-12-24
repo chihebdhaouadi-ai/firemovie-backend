@@ -12,6 +12,8 @@ All notable changes to the FilmSage backend. Format:
 - The landing and article pages use the new name, BFilm, and its bee logo.
 
 ### Added
+- Demo batch (#52): 60 longer posts on 12 more films, with threads of 10 to 21 replies between several
+  people. `seed_trending_conversations` on a site that already has the batch adds only what is new.
 - `DEMO_BATCH=1` (test deployments only, #50): the next deploy removes the four older demo accounts and
   loads fifty labelled demo accounts that debate 144 films, with collections, follows and made-up
   likes. `seed_trending_conversations --remove` takes them out again.
