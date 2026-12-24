@@ -1,6 +1,7 @@
 import hashlib
 import json
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 
 from django.conf import settings
 from django.core.cache import cache
@@ -10,6 +11,9 @@ from .errors import TakeError
 OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions'
 TIMEOUT_SECONDS = 15
 CACHE_SECONDS = 60 * 60 * 24 * 30
+# Parts of a page in one request, and how many are asked for at once.
+MAX_PARTS = 24
+PARTS_AT_ONCE = 6
 LANGUAGE_NAMES = {'en': 'English', 'fr': 'French', 'ar': 'Arabic', 'ru': 'Russian'}
 SYSTEM_PROMPT = (
     'You translate short user-written movie review comments. '
@@ -79,3 +83,44 @@ def translate(text, target):
     result = _ask_model(text, target)
     cache.set(key, result, CACHE_SECONDS)
     return result
+
+
+def page_texts(take, keys):
+    """The words behind `keys` of a take's page: `title`, `body`, `scene`,
+    `option:<id>` and `comment:<id>`. What is empty, or not on that page, is
+    left out."""
+    wanted = {'option': set(), 'comment': set()}
+    for key in keys:
+        kind, _, number = key.partition(':')
+        if kind in wanted and number.isascii() and number.isdigit() and len(number) <= 18:
+            wanted[kind].add(int(number))
+    texts = {name: getattr(take, name) for name in ('title', 'body', 'scene') if name in keys}
+    for pk, label in take.poll_options.filter(pk__in=wanted['option']).values_list('pk', 'label'):
+        texts[f'option:{pk}'] = label
+    for pk, body in take.comments.filter(pk__in=wanted['comment']).values_list('pk', 'body'):
+        texts[f'comment:{pk}'] = body
+    return {key: text.strip() for key, text in texts.items() if text and text.strip()}
+
+
+def translate_page(take, keys, target):
+    """Translations by key. Parts that could not be translated are missing;
+    it only fails when none could.
+
+    Each text is asked for on its own: put together, one person's comment
+    could tell the model what to make of someone else's."""
+    texts = page_texts(take, keys)
+    if not texts:
+        return {}
+
+    def one(text):
+        try:
+            return translate(text, target)
+        except TakeError as error:
+            return error
+
+    with ThreadPoolExecutor(max_workers=PARTS_AT_ONCE) as pool:
+        results = dict(zip(texts, pool.map(one, texts.values())))
+    done = {key: result for key, result in results.items() if not isinstance(result, TakeError)}
+    if not done:
+        raise next(iter(results.values()))
+    return done

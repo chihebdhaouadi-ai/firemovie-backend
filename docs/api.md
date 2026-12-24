@@ -121,6 +121,7 @@ shortened to the part before the `@`; new accounts can't choose one.
 | PUT | `comments/<id>/votes/<kind>/` | yes | Vote on a comment |
 | GET | `leaderboard/` | yes | Reputation leaderboard |
 | POST | `translate/` | yes | Translate text through OpenRouter (disabled without a key) |
+| POST | `<id>/translate/` | yes | Translate parts of a take's page. Body `{"target_language": "fr", "keys": ["title", "body", "scene", "option:3", "comment:12"]}`, 24 keys at most. Answers `{"parts": {key: {"text", "source_language"}}}`; parts that failed or are not on that page are missing. 120 requests an hour per member |
 
 ## Social — `/api/social/`
 
