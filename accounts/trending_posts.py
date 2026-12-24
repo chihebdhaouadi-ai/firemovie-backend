@@ -13,6 +13,9 @@ same way each time.
 In a thread the writer of the post and the person who commented answer each
 other in turn. + is somebody new joining in, and ~ is yet another person answering
 them; the next > is then the one who joined in.
+
+In files whose name starts with z_, every answer hangs under the line it answers;
+in the others all answers hang under the comment.
 """
 
 import random
@@ -36,7 +39,7 @@ def read_posts(usernames, taken_reviews):
             elif line.startswith('- '):
                 posts[-1]['threads'].append(_thread(line[2:], posts[-1]['author'], usernames, rng))
             elif line.strip():
-                posts.append(_post(line, film, usernames, taken, rng))
+                posts.append({**_post(line, film, usernames, taken, rng), 'nested': path.name.startswith('z_')})
     return posts
 
 

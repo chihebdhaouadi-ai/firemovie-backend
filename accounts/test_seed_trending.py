@@ -140,6 +140,16 @@ class SeedTrendingConversationsTests(TestCase):
         self.run_seed()
         self.assertEqual(Take.objects.count(), len(seed.POSTS))
 
+    def test_answers_hang_under_the_line_they_answer(self, _film):
+        self.run_seed()
+        deep = TakeComment.objects.filter(take__film_id=seed.FILMS['the_father'][0], parent__parent__isnull=False)
+        self.assertTrue(deep.exists())
+        for comment in deep.select_related('parent'):
+            self.assertNotEqual(comment.author_id, comment.parent.author_id)
+            self.assertGreater(comment.created_at, comment.parent.created_at)
+        flat = TakeComment.objects.filter(take__film_id=seed.FILMS['inception'][0], parent__parent__isnull=False)
+        self.assertFalse(flat.exists())
+
     def test_long_threads_have_several_people(self, _film):
         threads = [thread for post in seed.POSTS for thread in post['threads'] if len(thread) >= 6]
         self.assertGreaterEqual(len(threads), 25)

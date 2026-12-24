@@ -365,7 +365,7 @@ class Command(BaseCommand):
                     TakeCommentVote(comment=comment, user=user, kind='like' if n < likes else 'dislike')
                     for n, user in enumerate(voters)
                 )
-                parent = parent or comment
+                parent = comment if post.get('nested') or parent is None else parent
                 when += timedelta(minutes=self.rng.randint(3, 38))
                 count += 1
         return count
