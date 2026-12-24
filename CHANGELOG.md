@@ -23,6 +23,10 @@ All notable changes to the FilmSage backend. Format:
 - `/api/account/users/<id>/activity`: what someone watched, wrote, commented, liked and listed, by date, for their friends and themselves only, with the films both have watched (#64).
 - `/api/upcoming/` lists films that are not out yet from Watchmode, with exact dates, covers and each film's id, kept in the database and read again every 5 days (#58). Migration `upcoming.0002`. Films typed in by staff still show.
 - `/api/films/popular/friends/`: films popular with your own friends, with how many of them (#58).
+- Free translation of posts and comments with Cloudflare Workers AI, through the edge Worker (#66).
+  Texts can be as long as the longest take, 1500 characters instead of 400.
+- Cloudflare Worker in `edge/` (#60): caches public reads made without a token, answers CORS
+  preflights and keeps the Render instance awake.
 - Demo batch (#52): 60 longer posts on 12 more films, with threads of 10 to 21 replies between several
   people. `seed_trending_conversations` on a site that already has the batch adds only what is new.
 - `DEMO_BATCH=1` (test deployments only, #50): the next deploy removes the four older demo accounts and

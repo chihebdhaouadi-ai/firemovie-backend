@@ -36,7 +36,7 @@ REALTIME_ENABLED=true venv/bin/uvicorn config.asgi:application --host 127.0.0.1 
 Without `RAPIDAPI_KEY` / `OMDB_API_KEY`, film search and detail return a
 `*_not_configured` error. Without `WATCHMODE_API_KEY`, the browse lists
 (`/api/films/browse/`, `/api/films/providers/`) return the same error. Without `IMDB232_RAPIDAPI_KEY` the news feed is empty. Without
-`OPENROUTER_API_KEY` translation is disabled.
+`OPENROUTER_API_KEY` only the edge Worker translates.
 
 ## Environment
 
@@ -60,6 +60,19 @@ CI runs all three on pushes and pull requests (`.github/workflows/tests.yml`).
 
 Heroku app `filwise` (`git push heroku <branch>:main`). The `release` phase in the
 `Procfile` runs migrations. A `Dockerfile` is also provided.
+
+### Edge Worker
+
+`edge/` holds the Cloudflare Worker that caches public reads and keeps Render awake
+([how it works](docs/architecture.md#edge-worker-cloudflare)). It is deployed by hand:
+
+```bash
+cd edge
+npm ci
+npm run check && npm test
+npx wrangler login   # once
+npm run deploy
+```
 
 ## Docs
 

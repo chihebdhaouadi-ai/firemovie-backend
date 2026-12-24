@@ -1,0 +1,32 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "bfilm-api",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-22",
+  "workers_dev": true,
+  "preview_urls": false,
+  "vars": {
+    // The Django API this Worker stands in front of, without a trailing slash.
+    "ORIGIN": "https://firemovie-backend-mpg1.onrender.com"
+  },
+  "ai": { "binding": "AI" },
+  // PublicReads and Translations are cached. The default entrypoint sees every request,
+  // tokens included, so it must stay uncached.
+  "cache": { "enabled": true },
+  "exports": {
+    "default": { "type": "worker", "cache": { "enabled": false } },
+    "PublicReads": { "type": "worker", "cache": { "enabled": true } },
+    "Translations": { "type": "worker", "cache": { "enabled": true } },
+    "TranslationQuota": { "type": "durable-object", "storage": "sqlite" }
+  },
+  "triggers": {
+    // Render's free instance sleeps after 15 idle minutes. The pause from 02:00 to
+    // 04:59 UTC keeps the month near 650 of the 750 free hours: past 750 Render
+    // stops every free service until the next month.
+    "crons": ["*/10 0-1,5-23 * * *"]
+  },
+  "observability": {
+    "enabled": true,
+    "traces": { "enabled": true, "head_sampling_rate": 0.1 }
+  }
+}

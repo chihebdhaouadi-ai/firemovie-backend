@@ -115,6 +115,32 @@ All outbound calls use `urllib` with timeouts and are cached in Django's cache.
 - **Shared counts.** The `guest_limits` cache is Redis when `REDIS_URL` is set, so all workers share
   it. If Redis fails, each process counts for itself and logs a warning.
 - If the Worker moves to another domain, change `EDGE_WORKER_ZONE`, or its visitors share one count.
+## Edge Worker (Cloudflare)
+
+`edge/` is a Cloudflare Worker, `bfilm-api`, in front of the API at
+`https://bfilm-api.chiheb-dhaouadi.workers.dev`. Release builds of the app use it (#60).
+
+- **Two parts.** The gateway sees every request and is never cached. `PublicReads` is cached, and
+  only gets GETs without a token, cookie or range, on the routes in `edge/src/policy.ts`.
+  Everything else goes straight to Django with its token.
+- **How long.** Posts and lists 1 minute, shelves, search and news 10 minutes, film and person pages
+  1 hour, genres, services and countries 1 day, photos 30 days. An old copy may be served once
+  more while a new one is fetched, or while Django is down. Only 200 answers in JSON or images are kept.
+- **A new guest-readable endpoint** is not cached until it is added to `policy.ts`. Add one only if
+  every guest gets the same answer.
+- **Guest limits.** The Worker sets `X-Forwarded-For` to the visitor's address for `GuestFilmThrottle`.
+- **CORS.** Preflights are answered at the edge. A new custom request header must be added to
+  `PREFLIGHT_HEADERS`.
+- **Translation** (#66, `edge/src/translate.ts`). `translate/` goes to Django first, which checks the
+  member and the text. Without an OpenRouter key Django answers 503 `translation_unavailable`, and the
+  Worker then translates with Workers AI (Gemma 4 26B). Translations are cached for 30 days and
+  shared, keyed by a hash of text and language. `TranslationQuota`, a Durable Object, lets each member
+  ask for 200 new ones a day. For "Translate all" (`<id>/translate/`, #68) Django sends the page's
+  words with the 503, and the Worker translates them six at a time. The free allowance is 10,000 neurons a day, about
+  4,000 short posts; past it the answer is 502 `translation_failed` until 00:00 UTC, never a bill.
+- **Keep awake.** A cron calls `/join/` (no database) every 10 minutes, except 02:00 to 04:59 UTC,
+  which leaves room in Render's 750 free hours a month. In that pause Render may sleep.
+- Admin and the landing page are redirected to Render. WebSockets (`/ws/`) do not go through the Worker.
 
 ## Background work
 

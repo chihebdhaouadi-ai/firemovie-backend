@@ -120,8 +120,8 @@ shortened to the part before the `@`; new accounts can't choose one.
 | POST | `takes/<id>/poll/` | yes | Vote in a poll |
 | PUT | `comments/<id>/votes/<kind>/` | yes | Vote on a comment |
 | GET | `leaderboard/` | yes | Reputation leaderboard |
-| POST | `translate/` | yes | Translate text through OpenRouter (disabled without a key) |
-| POST | `<id>/translate/` | yes | Translate parts of a take's page. Body `{"target_language": "fr", "keys": ["title", "body", "scene", "option:3", "comment:12"]}`, 24 keys at most. Answers `{"parts": {key: {"text", "source_language"}}}`; parts that failed or are not on that page are missing. 120 requests an hour per member |
+| POST | `translate/` | yes | Translate up to 1500 characters. OpenRouter if it has a key, else Cloudflare Workers AI, which only works through the edge Worker: straight to Django the answer is 503 `translation_unavailable`. 429 `too_many_translations` over 200 new ones a day for one member |
+| POST | `<id>/translate/` | yes | Translate parts of a take's page. Body `{"target_language": "fr", "keys": ["title", "body", "scene", "option:3", "comment:12"]}`, 24 keys at most. Answers `{"parts": {key: {"text", "source_language"}}}`; parts that failed or are not on that page are missing. 120 requests an hour per member. Without an OpenRouter key Django answers 503 `translation_unavailable` with the `texts`, and the edge Worker translates them; each new text counts toward the 200 a day |
 
 ## Social — `/api/social/`
 

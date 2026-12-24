@@ -164,7 +164,7 @@ class VoteBodySerializer(serializers.Serializer):
 
 
 class TranslateBodySerializer(serializers.Serializer):
-    text = serializers.CharField(max_length=400, trim_whitespace=True)
+    text = serializers.CharField(max_length=MAX_TAKE_LENGTH, trim_whitespace=True)
     target_language = serializers.ChoiceField(choices=list(translation.LANGUAGE_NAMES))
 
 
@@ -543,9 +543,18 @@ def translate_page(request, take_id):
     take = get_object_or_404(Take, pk=take_id)
     serializer = TranslatePageSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
-    parts = translation.translate_page(
-        take, serializer.validated_data['keys'], serializer.validated_data['target_language'],
-    )
+    keys = serializer.validated_data['keys']
+    if not translation.available():
+        texts = translation.page_texts(take, keys)
+        if not texts:
+            return Response({'parts': {}})
+        # The edge Worker (edge/src/translate.ts) translates these when it gets this code.
+        return Response({
+            'code': 'translation_unavailable',
+            'detail': 'Translation is not available.',
+            'texts': texts,
+        }, status=503)
+    parts = translation.translate_page(take, keys, serializer.validated_data['target_language'])
     return Response({'parts': parts})
 
 

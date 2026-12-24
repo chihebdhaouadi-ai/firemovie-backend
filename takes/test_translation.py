@@ -101,9 +101,14 @@ class TranslateTests(APITestCase):
         self.assertEqual(response.status_code, 400)
         urlopen.assert_not_called()
 
+    def test_the_longest_take_can_be_translated(self):
+        reply = '{"source_language": "fr", "translation": "Hi"}'
+        with mock.patch(PATCH_URLOPEN, return_value=FakeResponse(reply)):
+            self.assertEqual(self.post(text='a' * 1500).status_code, 200)
+
     def test_text_over_limit_is_rejected(self):
         with mock.patch(PATCH_URLOPEN) as urlopen:
-            response = self.post(text='a' * 401)
+            response = self.post(text='a' * 1501)
         self.assertEqual(response.status_code, 400)
         urlopen.assert_not_called()
 
@@ -201,4 +206,17 @@ class TranslateUnconfiguredTests(APITestCase):
             response = self.client.post(URL, {'text': 'Hi', 'target_language': 'fr'}, format='json')
         self.assertEqual(response.status_code, 503)
         self.assertEqual(response.json()['code'], 'translation_unavailable')
+        urlopen.assert_not_called()
+
+    def test_a_page_goes_to_the_edge_with_its_texts(self):
+        user = get_user_model().objects.get(username='viewer')
+        take = Take.objects.create(author=user, tag=Tag.QUESTION, title='Titre', body='Texte')
+        url = f'/api/takes/{take.pk}/translate/'
+        with mock.patch(PATCH_URLOPEN) as urlopen:
+            response = self.client.post(url, {'keys': ['title', 'scene'], 'target_language': 'fr'}, format='json')
+            nothing = self.client.post(url, {'keys': ['scene'], 'target_language': 'fr'}, format='json')
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json()['code'], 'translation_unavailable')
+        self.assertEqual(response.json()['texts'], {'title': 'Titre'})
+        self.assertEqual((nothing.status_code, nothing.json()), (200, {'parts': {}}))
         urlopen.assert_not_called()

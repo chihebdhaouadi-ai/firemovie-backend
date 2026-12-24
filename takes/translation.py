@@ -73,8 +73,14 @@ def _ask_model(text, target):
     return {'text': translation, 'source_language': source}
 
 
+def available():
+    """Whether Django can translate itself. If not, the edge Worker does."""
+    return bool(settings.OPENROUTER_API_KEY)
+
+
 def translate(text, target):
-    if not settings.OPENROUTER_API_KEY:
+    # The edge Worker (edge/src/translate.ts) translates when it gets this exact code.
+    if not available():
         raise TakeError(503, 'translation_unavailable', 'Translation is not available.')
     key = _cache_key(text, target)
     cached = cache.get(key)
