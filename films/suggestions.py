@@ -4,6 +4,8 @@ One Watchmode autocomplete call answers both, so answers are cached for a week.
 When Watchmode is out of credits or down, films come from the ones we stored and
 OMDb, and people from the ones suggested before.
 
+Only films with a cover that loads and a page with data are suggested.
+
 Everyone on the list has a photo when there is one: IMDb's, asked for once per
 person, or else TMDB's through our own server.
 """
@@ -12,8 +14,10 @@ import logging
 
 from django.core.cache import cache
 from django.db import DatabaseError
+from django.db.models import Q
 from rest_framework.exceptions import APIException
 
+from .complete import complete_films
 from .models import Film, Person
 from .movie_source import (
     IMDB_ID_PATTERN,
@@ -24,11 +28,15 @@ from .movie_source import (
 )
 from .people import PERSON_ID_PATTERN, PersonNotFound, person_detail
 from .photos import imdb_photos, photo_link
-from .watchmode import _posters, _watchmode_get
+from .watchmode import _watchmode_get
 
 logger = logging.getLogger(__name__)
 
 SUGGESTION_LIMIT = 8
+# Films looked at for one answer; each new one is one OMDb call, then stored.
+FILMS_CHECKED = 10
+# With fewer than this from Watchmode, the well-known films join.
+FEW_FILMS = 5
 # Pictures from IMDb load everywhere the app's other posters do. Watchmode's come
 # from TMDB, which some countries cannot reach, so they are the second choice.
 IMDB_PICTURES = 'https://m.media-amazon.com/'
@@ -91,18 +99,8 @@ def _from_watchmode(query):
                 imdb_id, name, year if isinstance(year, int) else None, _image(row, 'w342'),
             ))
     _remember(people)
-    _prefer_imdb_pictures(results, query)
+    _give_photos([row for row in results if row['type'] == 'person'][:SUGGESTION_LIMIT], query)
     return results
-
-
-def _prefer_imdb_pictures(results, query):
-    films = [row for row in results if row['type'] == 'film'][:SUGGESTION_LIMIT]
-    posters = _posters([film['film_id'] for film in films])
-    for film in films:
-        film['poster_url'] = posters.get(film['film_id']) or film['poster_url']
-    _give_photos([
-        row for row in results[:SUGGESTION_LIMIT] if row['type'] == 'person'
-    ], query)
 
 
 def _give_photos(rows, query):
@@ -143,26 +141,58 @@ def _remember(people):
         logger.exception('Could not store suggested people')
 
 
-def _from_what_we_have(query):
-    films = [
-        _film_row(film.imdb_id, film.title, film.year, film.poster_url or None)
-        for film in Film.objects.filter(title__icontains=query).order_by('title')[:SUGGESTION_LIMIT]
-    ]
-    known = {film['film_id'] for film in films}
+def _known_films(query):
+    """Films stored here and OMDb's, which lists the well-known ones first and
+    takes unfinished words."""
     try:
-        films += [
-            {'type': 'film', **row}
-            for row in search_movies(f'{query}*', 1)['results'] if row['film_id'] not in known
-        ]
+        films = search_movies(f'{query}*', 1)['results']
     except (MovieSourceNotConfigured, MovieSourceUnavailable):
-        pass
-    people = [
+        films = []
+    ids = {film['film_id'] for film in films}
+    return [{'type': 'film', **film} for film in films] + [
+        _film_row(film.imdb_id, film.title, film.year, film.poster_url or None)
+        for film in Film.objects.filter(
+            # The start of a word: "le" is not Battleship.
+            Q(title__istartswith=query) | Q(title__icontains=f' {query}'))
+        .exclude(imdb_id__in=ids).order_by('title')[:SUGGESTION_LIMIT]
+    ]
+
+
+def _known_people(query):
+    return [
         {'type': 'person', **person_card(person)}
         for person in Person.objects.filter(name__icontains=query).order_by('name')[:SUGGESTION_LIMIT]
     ]
+
+
+def _shown(rows, query):
+    """`rows` without the films that have no cover or no page. When few are left
+    the well-known ones join, where the first film was, so a person's name still
+    brings the person first. People without a photo go last. Second, whether
+    every film could be checked."""
+    films, checked = complete_films(
+        [row for row in rows if row['type'] == 'film'][:FILMS_CHECKED])
+    good = {film['film_id']: film for film in films}
+    kept = [
+        good.get(row['film_id']) if row['type'] == 'film' else row for row in rows
+    ]
+    if len(films) < FEW_FILMS:
+        known, all_checked = complete_films(_known_films(query)[:FILMS_CHECKED])
+        checked = checked and all_checked
+        ids = {film['film_id'] for film in known}
+        first = next((i for i, row in enumerate(rows) if row['type'] == 'film'), len(rows))
+        kept = kept[:first] + known + [
+            row for row in kept[first:] if row and row.get('film_id') not in ids
+        ]
+    kept = [row for row in kept if row]
+    return sorted(kept, key=lambda row: row['type'] == 'person' and not row['photo_url']), checked
+
+
+def _from_what_we_have(query):
+    films, _ = complete_films(_known_films(query)[:FILMS_CHECKED])
     starts = query.casefold()
     return sorted(
-        films + people,
+        films + _known_people(query),
         key=lambda row: not (row.get('title') or row.get('name')).casefold().startswith(starts),
     )
 
@@ -173,8 +203,9 @@ def _best(query):
     cached = cache.get(key)
     if cached is not None:
         return cached
-    results = _from_watchmode(query)
-    cache.set(key, results, SUGGESTION_CACHE_SECONDS)
+    results, checked = _shown(_from_watchmode(query), query)
+    if checked:
+        cache.set(key, results, SUGGESTION_CACHE_SECONDS)
     return results
 
 
@@ -210,7 +241,8 @@ def with_suggestions(query, page, payload):
             raise MovieSourceUnavailable()
         payload = {'page': page, 'total_pages': 1, 'total_results': 0, 'results': []}
     ids = {film['film_id'] for film in films}
-    rest = [row for row in payload['results'] if row['film_id'] not in ids]
+    rest, _ = complete_films(
+        [row for row in payload['results'] if row['film_id'] not in ids])
     results = films + rest if page == 1 else rest
     return {
         **payload,
