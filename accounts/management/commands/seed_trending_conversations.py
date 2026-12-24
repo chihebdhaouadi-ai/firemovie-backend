@@ -1,4 +1,4 @@
-"""Fifty demo accounts that debate 167 films: takes, questions, discussions and
+"""Fifty demo accounts that debate 243 films: takes, questions, discussions and
 polls with threads under them, big collections, likes and follows.
 
 What they say is in accounts/trending_conversations.py and
@@ -68,6 +68,7 @@ RELEASED = {
     'resident_evil': (9, 18), 'verity': (10, 2), 'other_mommy': (10, 9), 'street_fighter': (10, 16),
     'clayface': (10, 23), 'minus_zero': (11, 6), 'ebenezer': (11, 13), 'reaping': (11, 20),
     'dune3': (12, 18), 'doomsday': (12, 18), 'odyssey': (7, 17), 'hail_mary': (3, 20),
+    'wildwood': (10, 23),
 }
 DAYS = 45
 # Posts added later are recent, so people see them.
