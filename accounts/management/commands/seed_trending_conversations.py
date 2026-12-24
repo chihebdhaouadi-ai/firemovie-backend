@@ -1,4 +1,4 @@
-"""Fifty demo accounts that debate 156 films: takes, questions, discussions and
+"""Fifty demo accounts that debate 167 films: takes, questions, discussions and
 polls with threads under them, big collections, likes and follows.
 
 What they say is in accounts/trending_conversations.py and
