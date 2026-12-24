@@ -113,7 +113,9 @@ def _omdb_not_found(data):
     error = _omdb_error(data)
     if error is None:
         return False
-    if isinstance(error, str) and error.lower().startswith('movie not found'):
+    # "Error getting data" is how it says that it knows the id and nothing else.
+    if isinstance(error, str) and error.lower().startswith(
+            ('movie not found', 'incorrect imdb id', 'error getting data')):
         return True
     raise MovieSourceUnavailable()
 

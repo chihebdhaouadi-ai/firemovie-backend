@@ -11,8 +11,17 @@ All notable changes to the FilmSage backend. Format:
 - Landing page: the logo's name is drawn in wider letters (Unbounded), also in the intro and sharing picture.
 - The landing and article pages use the new name, BFilm, and its bee logo.
 
+### Fixed
+- The guest limit on film reads works in production: one count per visitor, directly on Render or through the edge Worker, that a forged `X-Forwarded-For` does not reset. The workers share the counts in Redis (`REDIS_URL`) (#62).
+- Coming films are read in the background, a few at a time, so no visitor waits and the feed is not starved. At a source's daily limit the reading stops, what is known stays, and it is tried again two hours later (#58).
+- Search and suggestions only list films with a cover that loads and a page with data; well-known films fill the gaps, so "fight" finds Fight Club (#56).
+- A film id OMDb has nothing on answers 404 `film_not_found` instead of 502 (#56).
+
 ### Added
 - Demo batch: film analysis and nested debates on 87 more films from the Top 250.
+- `/api/account/users/<id>/activity`: what someone watched, wrote, commented, liked and listed, by date, for their friends and themselves only, with the films both have watched (#64).
+- `/api/upcoming/` lists films that are not out yet from Watchmode, with exact dates, covers and each film's id, kept in the database and read again every 5 days (#58). Migration `upcoming.0002`. Films typed in by staff still show.
+- `/api/films/popular/friends/`: films popular with your own friends, with how many of them (#58).
 - Demo batch (#52): 60 longer posts on 12 more films, with threads of 10 to 21 replies between several
   people. `seed_trending_conversations` on a site that already has the batch adds only what is new.
 - `DEMO_BATCH=1` (test deployments only, #50): the next deploy removes the four older demo accounts and

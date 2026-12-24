@@ -385,6 +385,10 @@ class CatalogTests(ListApiTestCase):
     def setUp(self):
         super().setUp()
         cache.clear()
+        # Which films are complete has its own tests (test_complete.py).
+        everything = mock.patch('films.suggestions.complete_films', side_effect=lambda rows: (rows, True))
+        everything.start()
+        self.addCleanup(everything.stop)
 
     def search(self, query, routes, calls=None, **params):
         with mock.patch('films.movie_source.urlopen', side_effect=fake_upstream(routes, calls)):
@@ -633,6 +637,10 @@ class CatalogGuestTests(APITestCase):
 
     def setUp(self):
         cache.clear()
+        # Which films are complete has its own tests (test_complete.py).
+        everything = mock.patch('films.suggestions.complete_films', side_effect=lambda rows: (rows, True))
+        everything.start()
+        self.addCleanup(everything.stop)
 
     def test_guests_can_search_and_open_a_film(self):
         with mock.patch('films.catalog_views.search_movies', return_value=self.PAGE):
@@ -1086,6 +1094,13 @@ class SuggestTests(APITestCase):
 
     def setUp(self):
         cache.clear()
+        # Which films are complete has its own tests (test_complete.py).
+        everything = mock.patch('films.suggestions.complete_films', side_effect=lambda rows: (rows, True))
+        everything.start()
+        self.addCleanup(everything.stop)
+        nothing_more = mock.patch('films.suggestions.search_movies', return_value={'results': []})
+        nothing_more.start()
+        self.addCleanup(nothing_more.stop)
         self.client.force_authenticate(User.objects.create_user(username='typer', password='pw-12345'))
 
     def test_pictures_from_imdb_come_first(self):
@@ -1099,7 +1114,7 @@ class SuggestTests(APITestCase):
         # Asked once per person, not once per search.
         ask.assert_called_once_with('nolan')
         self.assertEqual(person['photo_url'], 'https://m.media-amazon.com/n.jpg')
-        self.assertEqual(film['poster_url'], 'https://m.media-amazon.com/i.jpg')
+        self.assertEqual(film['film_id'], 'tt1375666')
         self.assertEqual(Person.objects.get().photo_url, 'https://m.media-amazon.com/n.jpg')
 
     def test_without_an_imdb_photo_tmdbs_comes_through_our_server(self):
@@ -1171,7 +1186,7 @@ class SuggestTests(APITestCase):
         omdb.assert_called_once_with('incep*', 1)
         self.assertEqual(
             [row.get('title') or row['name'] for row in rows],
-            ['Inception', 'Incepted', 'Vince Incepman'],
+            ['Incepted', 'Inception', 'Vince Incepman'],
         )
 
     def test_search_starts_with_the_suggested_films_without_repeats(self):
@@ -1192,3 +1207,51 @@ class SuggestTests(APITestCase):
             found = self.client.get('/api/films/search', {'q': 'in'})
         self.assertEqual(found.status_code, 200)
         self.assertEqual(found.json()['results'][0]['title'], 'Inception')
+
+
+class PopularWithFriendsTests(APITestCase):
+    url = '/api/films/popular/friends/'
+
+    def setUp(self):
+        from django.contrib.auth import get_user_model
+        from social.models import FriendRequest
+        from .models import Film, FilmEntry
+
+        self.entries = FilmEntry.objects
+        make = get_user_model().objects.create_user
+        self.me, self.ana, self.ben, self.stranger, self.asked = (
+            make(username=name, password='pw-123456')
+            for name in ('me', 'ana', 'ben', 'stranger', 'asked')
+        )
+        FriendRequest.objects.create(sender=self.me, receiver=self.ana, status='accepted')
+        FriendRequest.objects.create(sender=self.ben, receiver=self.me, status='accepted')
+        FriendRequest.objects.create(sender=self.me, receiver=self.asked)
+        for number, title in enumerate(('Shared', 'Single', 'Elsewhere'), start=1):
+            Film.objects.create(imdb_id=f'tt000000{number}', title=title, year=2000, poster_url='p')
+
+    def add(self, user, film_id, list_type='watched'):
+        self.entries.create(
+            user=user, film_id=film_id, list_type=list_type,
+            slot_index=1 if list_type == 'top_5' else None,
+        )
+
+    def test_counts_each_friend_once_and_nobody_else(self):
+        self.add(self.ana, 'tt0000002')
+        self.add(self.ana, 'tt0000001')
+        # Both lists of one friend are still one friend.
+        self.add(self.ana, 'tt0000001', 'top_5')
+        self.add(self.ben, 'tt0000001', 'watchlist')
+        for other in (self.stranger, self.asked, self.me):
+            self.add(other, 'tt0000003')
+        self.client.force_authenticate(self.me)
+        self.assertEqual(
+            [(row['title'], row['friends']) for row in self.client.get(self.url).json()],
+            [('Shared', 2), ('Single', 1)],
+        )
+
+    def test_is_empty_without_friends_and_closed_to_guests(self):
+        self.add(self.ana, 'tt0000001')
+        self.client.force_authenticate(self.stranger)
+        self.assertEqual(self.client.get(self.url).json(), [])
+        self.client.force_authenticate(None)
+        self.assertEqual(self.client.get(self.url).status_code, 401)

@@ -1,6 +1,7 @@
 from django.shortcuts import get_object_or_404
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.authtoken.models import Token
@@ -107,3 +108,15 @@ def public_profile_content(request, user_id):
 
     user = get_object_or_404(User, pk=user_id)
     return Response(profile_content(user, request.user, request))
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def user_activity(request, user_id):
+    """What someone did lately, for their friends and themselves only."""
+    from .activity import activity, may_see_activity, read_cursor
+
+    user = get_object_or_404(User, pk=user_id)
+    if not may_see_activity(request.user, user):
+        raise PermissionDenied('Only friends see this.', code='friends_only')
+    return Response(activity(user, request.user, read_cursor(request.query_params.get('before'))))

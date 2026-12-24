@@ -21,6 +21,7 @@ Errors from the new endpoints go through `config/exceptions.py` and look like
 | GET, PATCH | `profile` | token | yes | Own profile (`id, username, email, balance, bio, avatar, cover, equipped_frame, …`). PATCH multipart `bio`, `avatar`, `cover`, `equipped_frame` (errors `invalid_frame`, `frame_locked`) |
 | GET | `users/<id>` | token | yes | Public profile, including join date, stats and friendship |
 | GET | `users/<id>/content` | token | yes | Public film shelves, movie lists and takes |
+| GET | `users/<id>/activity` | token | yes | What they did, newest first, 30 at a time: films watched (with feelings), kept for later or put in the top 5, takes, comments, likes and lists. Only for accepted friends who have not blocked each other and for themselves; others get 403 `friends_only`. `next` goes into `?before=` for the page after. `shared` (first page) has the films both watched. Never holds saves, dislikes, poll votes or reports |
 
 ## Lists — `/api/lists/` (current)
 
@@ -69,12 +70,13 @@ Retire after the app moves to `/api/lists/`.
 
 | Method | Path | App | Purpose |
 |---|---|---|---|
-| GET | `suggest?q=&type=` | guests too | Suggestions while typing, best first, up to 8: `{results: [{type: "film", film_id, title, year, poster_url} \| {type: "person", person_id, name, job, photo_url}]}`. `type` (`film` or `person`) keeps one kind. One Watchmode credit per new query, cached for a week; stored films, OMDb and stored people stand in without Watchmode. Pictures are IMDb's where we have them (one OMDb call per film not seen before), else TMDB's. People get IMDb's photo (online-movie-database, then imdb232 `autocomplete`; one call for the people not seen before), else a path on this server. Error `query_too_short` |
+| GET | `suggest?q=&type=` | guests too | Suggestions while typing, best first, up to 8: `{results: [{type: "film", film_id, title, year, poster_url} \| {type: "person", person_id, name, job, photo_url}]}`. `type` (`film` or `person`) keeps one kind. One Watchmode credit per new query, cached for a week; stored films, OMDb and stored people stand in without Watchmode. Only films with a cover that loads, a text and a page are listed (checked once per film, then stored); with fewer than 5 of them OMDb's well-known films join. People without a photo come last. Pictures are IMDb's where we have them (one OMDb call per film not seen before), else TMDB's. People get IMDb's photo (online-movie-database, then imdb232 `autocomplete`; one call for the people not seen before), else a path on this server. Error `query_too_short` |
 | GET | `people/photo/<file>` | public | A TMDB portrait through this server, for countries that cannot reach TMDB. Cached by browsers for 30 days |
-| GET | `search?q=&page=` | yes | Page 1 starts with the suggested films (unfinished words match, the well-known film comes first). Search via RapidAPI online-movie-database, fallback OMDb. Errors `query_too_short`, `movie_source_not_configured`, `movie_source_unavailable` |
+| GET | `search?q=&page=` | yes | Page 1 starts with the suggested films (unfinished words match, the well-known film comes first). Films without a cover, a text or a page are left out, so a page can hold fewer than 10. Search via RapidAPI online-movie-database, fallback OMDb. Errors `query_too_short`, `movie_source_not_configured`, `movie_source_unavailable` |
 | GET | `<film_id>/` | yes | Film detail (cached in the `Film` table) plus `trailer_youtube_id` (Watchmode trailer, else KinoCheck by IMDb id, cached 7 days), `trailer_url`, `cast` (`name`, `role`), `crew` (`name`, `job`) and `watch_providers.available` (`name`, `type` sub/free/tve/rent/buy, `url`, `logo_url`, `price`) from Watchmode, cached 3 days (4 credits per uncached film). Falls back to the RapidAPI lookup for providers when Watchmode has none |
 | GET | `<film_id>/stills/` | yes | Still images |
 | GET | `popular/` | yes | Popular this week (by FilmSage activity) |
+| GET | `popular/friends/` | yes | Films popular with your friends (watched, watchlist or top 5), the ones most friends share first; `friends` is how many. Not for guests |
 | GET | `browse/?page=&year=&provider=&genre=&language=&country=` | yes | Most popular films from Watchmode (posters from OMDb), optionally by release year and/or streaming service (subscription, `STREAMING_COUNTRY`). Same shape as `search`. Errors `invalid_browse_filter`, `movie_source_not_configured` (no `WATCHMODE_API_KEY`) |
 | GET | `providers/` | yes | Subscription streaming services in `STREAMING_COUNTRY` (`id`, `name`, `logo_url`) for `browse/?provider=` |
 | GET | `genres/` | yes | Film genres (`id`, `name`) for `browse/?genre=` |
@@ -222,7 +224,7 @@ also removes its reactions).
 | Method | Path | Auth | App | Purpose |
 |---|---|---|---|---|
 | GET | `/api/articles/` | public | yes | Published staff articles plus imdb232 movie news (cached 30 min) |
-| GET | `/api/upcoming/` | public | yes | Published upcoming films |
+| GET | `/api/upcoming/` | public | yes | Films not out yet, soonest first (20 at most): published ones typed in by staff (`film_id` null) and ones from Watchmode. Fields `id`, `title`, `poster_url`, `release_date`, `description`, `film_id` |
 | GET | `/api/review/get_review` | public | no (legacy) | Old reviews |
 | POST | `/api/review/add_review` | token | no (legacy) | Old reviews |
 | GET | `/articles/<slug>/`, `/articles/<slug>/body/` | public | web | Article HTML pages |
