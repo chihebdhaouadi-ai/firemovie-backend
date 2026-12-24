@@ -99,9 +99,14 @@ class TranslateTests(APITestCase):
         self.assertEqual(response.status_code, 400)
         urlopen.assert_not_called()
 
+    def test_the_longest_take_can_be_translated(self):
+        reply = '{"source_language": "fr", "translation": "Hi"}'
+        with mock.patch(PATCH_URLOPEN, return_value=FakeResponse(reply)):
+            self.assertEqual(self.post(text='a' * 1500).status_code, 200)
+
     def test_text_over_limit_is_rejected(self):
         with mock.patch(PATCH_URLOPEN) as urlopen:
-            response = self.post(text='a' * 401)
+            response = self.post(text='a' * 1501)
         self.assertEqual(response.status_code, 400)
         urlopen.assert_not_called()
 

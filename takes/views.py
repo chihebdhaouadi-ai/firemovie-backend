@@ -163,7 +163,7 @@ class VoteBodySerializer(serializers.Serializer):
 
 
 class TranslateBodySerializer(serializers.Serializer):
-    text = serializers.CharField(max_length=400, trim_whitespace=True)
+    text = serializers.CharField(max_length=MAX_TAKE_LENGTH, trim_whitespace=True)
     target_language = serializers.ChoiceField(choices=list(translation.LANGUAGE_NAMES))
 
 

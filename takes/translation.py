@@ -70,6 +70,7 @@ def _ask_model(text, target):
 
 
 def translate(text, target):
+    # The edge Worker (edge/src/translate.ts) translates when it gets this exact code.
     if not settings.OPENROUTER_API_KEY:
         raise TakeError(503, 'translation_unavailable', 'Translation is not available.')
     key = _cache_key(text, target)

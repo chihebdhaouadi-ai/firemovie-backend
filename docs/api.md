@@ -120,7 +120,7 @@ shortened to the part before the `@`; new accounts can't choose one.
 | POST | `takes/<id>/poll/` | yes | Vote in a poll |
 | PUT | `comments/<id>/votes/<kind>/` | yes | Vote on a comment |
 | GET | `leaderboard/` | yes | Reputation leaderboard |
-| POST | `translate/` | yes | Translate text through OpenRouter (disabled without a key) |
+| POST | `translate/` | yes | Translate up to 1500 characters. OpenRouter if it has a key, else Cloudflare Workers AI, which only works through the edge Worker: straight to Django the answer is 503 `translation_unavailable`. 429 `too_many_translations` over 200 new ones a day for one member |
 
 ## Social — `/api/social/`
 
