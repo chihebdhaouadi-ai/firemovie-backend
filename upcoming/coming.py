@@ -28,6 +28,8 @@ logger = logging.getLogger(__name__)
 
 WINDOW = datetime.timedelta(days=400)
 FRESH_FOR = datetime.timedelta(days=5)
+# When a source gave out halfway, such as at its daily limit.
+RETRY_AFTER = datetime.timedelta(hours=2)
 ASKED = 60
 KEPT = 20
 # Shown at a festival up to this long ago still counts as coming.
@@ -58,6 +60,7 @@ def _release(watchmode_id):
 
 
 def _read(today):
+    """The films, and whether every one of them could be looked up."""
     listed = _watchmode_get('/list-titles/', {
         'types': 'movie',
         'release_date_start': _asked_day(today + datetime.timedelta(days=1)),
@@ -81,7 +84,7 @@ def _read(today):
                 'year': title.get('year'),
                 'poster_url': None,
             })
-    rows, _ = complete_films(rows)
+    rows, whole = complete_films(rows)
     with ThreadPoolExecutor(max_workers=LOOKUP_WORKERS) as pool:
         premieres = pool.map(_premiere, [row['film_id'] for row in rows])
         rows = [
@@ -89,29 +92,33 @@ def _read(today):
             if day is None or day >= today - PREMIERED_WITHIN
         ][:KEPT]
         days = list(pool.map(_release, [ids[row['film_id']] for row in rows]))
-    return [
+    films = [
         {**row, 'release_date': day}
         for row, day in zip(rows, days)
         # The last day of a year stands for "some time that year".
         if day is not None and day > today and (day.month, day.day) != (12, 31)
     ]
+    return films, whole
 
 
 def refresh():
     """Reads the list again. Keeps the old one when the source has no answer."""
     now = timezone.now()
-    films = _read(timezone.localdate())
+    films, whole = _read(timezone.localdate())
     if not films:
         return
+    # A part of the list is better than none, but it is asked again soon.
+    checked_at = now if whole else now - FRESH_FOR + RETRY_AFTER
     with transaction.atomic():
         for film in films:
             ComingFilm.objects.update_or_create(film_id=film['film_id'], defaults={
                 'title': film['title'],
                 'poster_url': film['poster_url'],
                 'release_date': film['release_date'],
-                'checked_at': now,
+                'checked_at': checked_at,
             })
-        ComingFilm.objects.exclude(film_id__in=[film['film_id'] for film in films]).delete()
+        if whole:
+            ComingFilm.objects.exclude(film_id__in=[film['film_id'] for film in films]).delete()
 
 
 def _refresh_quietly():

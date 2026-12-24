@@ -83,6 +83,7 @@ class ComingFilmsTests(TestCase):
             'tt0000005': ('No date', None, None),
         }
         self.answers = {'types': 0}
+        self.whole = True
 
     def watchmode(self, path, params):
         self.answers['types'] += 1
@@ -98,7 +99,7 @@ class ComingFilmsTests(TestCase):
     def reading(self):
         complete = lambda rows: (
             [{**row, 'poster_url': 'https://p/1.jpg'} for row in rows if row['title'] != 'No cover'],
-            True,
+            self.whole,
         )
         return (
             mock.patch('upcoming.coming._watchmode_get', side_effect=self.watchmode),
@@ -149,3 +150,19 @@ class ComingFilmsTests(TestCase):
         with mock.patch('upcoming.coming._watchmode_get', side_effect=MovieSourceUnavailable()):
             response = self.client.get('/api/upcoming/')
         self.assertEqual((response.status_code, response.json()), (200, []))
+
+    def test_half_a_list_removes_nothing_and_is_asked_again_soon(self):
+        self.ask()
+        ComingFilm.objects.update(checked_at=timezone.now() - coming.FRESH_FOR * 2)
+        # The source reaches its daily limit after the first film.
+        self.whole = False
+        self.known = {'tt0000002': self.known['tt0000002']}
+        for part in self.reading():
+            part.start()
+            self.addCleanup(part.stop)
+        coming.refresh()
+        self.assertEqual(ComingFilm.objects.count(), 2)
+        newest = ComingFilm.objects.order_by('-checked_at').first().checked_at
+        fresh_until = newest + coming.FRESH_FOR
+        self.assertGreater(fresh_until, timezone.now())
+        self.assertLess(fresh_until, timezone.now() + coming.RETRY_AFTER * 2)
