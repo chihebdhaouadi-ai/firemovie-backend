@@ -15,6 +15,7 @@ urlpatterns = [
     path('genres/', catalog_views.FilmGenresView.as_view(), name='film_genres'),
     path('countries/', catalog_views.StreamingCountriesView.as_view(), name='film_countries'),
     path('popular/', catalog_views.PopularThisWeekView.as_view(), name='film_popular_this_week'),
+    path('popular/friends/', catalog_views.PopularWithFriendsView.as_view(), name='film_popular_friends'),
     re_path(
         r'^(?P<film_id>tt\d{1,10})/$',
         catalog_views.FilmDetailView.as_view(),
