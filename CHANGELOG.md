@@ -11,6 +11,10 @@ All notable changes to the FilmSage backend. Format:
 - Landing page: the logo's name is drawn in wider letters (Unbounded), also in the intro and sharing picture.
 - The landing and article pages use the new name, BFilm, and its bee logo.
 
+### Fixed
+- Search and suggestions only list films with a cover that loads and a page with data; well-known films fill the gaps, so "fight" finds Fight Club (#56).
+- A film id OMDb has nothing on answers 404 `film_not_found` instead of 502 (#56).
+
 ### Added
 - Demo batch (#52): 60 longer posts on 12 more films, with threads of 10 to 21 replies between several
   people. `seed_trending_conversations` on a site that already has the batch adds only what is new.

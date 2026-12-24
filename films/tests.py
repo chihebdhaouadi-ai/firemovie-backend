@@ -385,6 +385,10 @@ class CatalogTests(ListApiTestCase):
     def setUp(self):
         super().setUp()
         cache.clear()
+        # Which films are complete has its own tests (test_complete.py).
+        everything = mock.patch('films.suggestions.complete_films', side_effect=lambda rows: (rows, True))
+        everything.start()
+        self.addCleanup(everything.stop)
 
     def search(self, query, routes, calls=None, **params):
         with mock.patch('films.movie_source.urlopen', side_effect=fake_upstream(routes, calls)):
@@ -633,6 +637,10 @@ class CatalogGuestTests(APITestCase):
 
     def setUp(self):
         cache.clear()
+        # Which films are complete has its own tests (test_complete.py).
+        everything = mock.patch('films.suggestions.complete_films', side_effect=lambda rows: (rows, True))
+        everything.start()
+        self.addCleanup(everything.stop)
 
     def test_guests_can_search_and_open_a_film(self):
         with mock.patch('films.catalog_views.search_movies', return_value=self.PAGE):
@@ -1086,6 +1094,13 @@ class SuggestTests(APITestCase):
 
     def setUp(self):
         cache.clear()
+        # Which films are complete has its own tests (test_complete.py).
+        everything = mock.patch('films.suggestions.complete_films', side_effect=lambda rows: (rows, True))
+        everything.start()
+        self.addCleanup(everything.stop)
+        nothing_more = mock.patch('films.suggestions.search_movies', return_value={'results': []})
+        nothing_more.start()
+        self.addCleanup(nothing_more.stop)
         self.client.force_authenticate(User.objects.create_user(username='typer', password='pw-12345'))
 
     def test_pictures_from_imdb_come_first(self):
@@ -1099,7 +1114,7 @@ class SuggestTests(APITestCase):
         # Asked once per person, not once per search.
         ask.assert_called_once_with('nolan')
         self.assertEqual(person['photo_url'], 'https://m.media-amazon.com/n.jpg')
-        self.assertEqual(film['poster_url'], 'https://m.media-amazon.com/i.jpg')
+        self.assertEqual(film['film_id'], 'tt1375666')
         self.assertEqual(Person.objects.get().photo_url, 'https://m.media-amazon.com/n.jpg')
 
     def test_without_an_imdb_photo_tmdbs_comes_through_our_server(self):
@@ -1171,7 +1186,7 @@ class SuggestTests(APITestCase):
         omdb.assert_called_once_with('incep*', 1)
         self.assertEqual(
             [row.get('title') or row['name'] for row in rows],
-            ['Inception', 'Incepted', 'Vince Incepman'],
+            ['Incepted', 'Inception', 'Vince Incepman'],
         )
 
     def test_search_starts_with_the_suggested_films_without_repeats(self):
