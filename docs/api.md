@@ -21,6 +21,7 @@ Errors from the new endpoints go through `config/exceptions.py` and look like
 | GET, PATCH | `profile` | token | yes | Own profile (`id, username, email, balance, bio, avatar, cover, equipped_frame, …`). PATCH multipart `bio`, `avatar`, `cover`, `equipped_frame` (errors `invalid_frame`, `frame_locked`) |
 | GET | `users/<id>` | token | yes | Public profile, including join date, stats and friendship |
 | GET | `users/<id>/content` | token | yes | Public film shelves, movie lists and takes |
+| GET | `users/<id>/activity` | token | yes | What they did, newest first, 30 at a time: films watched (with feelings), kept for later or put in the top 5, takes, comments, likes and lists. Only for accepted friends who have not blocked each other and for themselves; others get 403 `friends_only`. `next` goes into `?before=` for the page after. `shared` (first page) has the films both watched. Never holds saves, dislikes, poll votes or reports |
 
 ## Lists — `/api/lists/` (current)
 
