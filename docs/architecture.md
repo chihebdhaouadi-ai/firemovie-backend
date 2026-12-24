@@ -101,6 +101,21 @@ All outbound calls use `urllib` with timeouts and are cached in Django's cache.
   `QuerySet.update()` sends no signal: `social.views` pushes `notification.read` itself.
 - Events carry ids and counts only; the app re-fetches through REST. Protocol in `docs/api.md`.
 
+## Guest limit
+
+`GuestFilmThrottle` (`config/guests.py`) allows guests `GUEST_FILMS_RATE` film reads per visitor (#62).
+
+- **Who the visitor is.** Not DRF's default, the whole `X-Forwarded-For`: it changes per request on
+  Render and a visitor can start it. On Render (`BEHIND_CLOUDFLARE`) it is `CF-Connecting-IP`, which
+  Cloudflare sets. Every Worker calls from `2a06:98c0:3600::103`; only when `CF-Worker` is also our
+  zone (`EDGE_WORKER_ZONE`) is the first `X-Forwarded-For` address used, which our Worker sets.
+  Other Workers share one count. Elsewhere it is the connection's address, so behind another
+  proxy all guests would share one count.
+- **IPv6** addresses in the same /64 are one visitor.
+- **Shared counts.** The `guest_limits` cache is Redis when `REDIS_URL` is set, so all workers share
+  it. If Redis fails, each process counts for itself and logs a warning.
+- If the Worker moves to another domain, change `EDGE_WORKER_ZONE`, or its visitors share one count.
+
 ## Background work
 
 None. There is no Celery, cron, scheduler or management command. External data is fetched
