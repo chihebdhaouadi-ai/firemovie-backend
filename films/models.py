@@ -42,6 +42,57 @@ class Person(models.Model):
         return self.name
 
 
+class FilmFacts(models.Model):
+    """When a film's countries, companies and credits were read (films/facts.py)."""
+
+    film_id = models.CharField(max_length=20, unique=True)
+    read_at = models.DateTimeField()
+
+    class Meta:
+        db_table = 'film_facts'
+
+
+class FilmCountry(models.Model):
+    """A country a film comes from, by its two-letter code."""
+
+    film_id = models.CharField(max_length=20)
+    code = models.CharField(max_length=2, db_index=True)
+
+    class Meta:
+        db_table = 'film_countries'
+        constraints = [
+            UniqueConstraint(fields=['film_id', 'code'], name='film_country_unique'),
+        ]
+
+
+class FilmCompany(models.Model):
+    """A production company of a film; `company_id` is Wikidata's, such as Q159846."""
+
+    film_id = models.CharField(max_length=20)
+    company_id = models.CharField(max_length=16, db_index=True)
+    name = models.CharField(max_length=200)
+
+    class Meta:
+        db_table = 'film_companies'
+        constraints = [
+            UniqueConstraint(fields=['film_id', 'company_id'], name='film_company_unique'),
+        ]
+
+
+class FilmCredit(models.Model):
+    """Someone who made or played in a film, by their IMDb id."""
+
+    film_id = models.CharField(max_length=20)
+    person_id = models.CharField(max_length=20, db_index=True)
+    job = models.CharField(max_length=30)
+
+    class Meta:
+        db_table = 'film_credits'
+        constraints = [
+            UniqueConstraint(fields=['film_id', 'person_id', 'job'], name='film_credit_unique'),
+        ]
+
+
 class FilmEntry(models.Model):
     class ListType(models.TextChoices):
         TOP_5 = 'top_5', 'Top 5'

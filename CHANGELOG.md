@@ -18,6 +18,7 @@ All notable changes to the FilmSage backend. Format:
 - A film id OMDb has nothing on answers 404 `film_not_found` instead of 502 (#56).
 
 ### Added
+- Explore feeds take `?country=` and `?company=`, together with `?person=`, which now covers everyone on a film's cast and crew; `/api/takes/explore/choices/` lists the countries and companies with posts (#73). The facts come from Wikidata (CC0, no key), read in the background for films people post about. Migration `films.0007`.
 - Posts can be translated into German, Spanish, Brazilian Portuguese, Japanese and Korean too (#70).
 - `POST /api/takes/<id>/translate/`: translates a take's title, text, scene, poll options and comments, a few at a time, for one-tap page translation (#68). 120 requests an hour per member.
 - Demo batch: film analysis and nested debates on 87 more films from the Top 250.

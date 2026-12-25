@@ -6,6 +6,7 @@ from rest_framework.response import Response
 from rest_framework.throttling import UserRateThrottle
 
 from config.feed_pages import before_param
+from films import facts
 from films.subjects import subject_param
 from social.serializers import UserCardSerializer
 
@@ -365,6 +366,13 @@ def explore_takes(request):
         request.user, before=before_param(request), tag=_tag_param(request),
         subject=subject_param(request),
     ))
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticatedOrReadOnly])
+def explore_choices(request):
+    """Countries and production companies the Explore feeds can be narrowed to."""
+    return Response(facts.choices(request.query_params.get('lang') or 'en'))
 
 
 @api_view(['GET'])
