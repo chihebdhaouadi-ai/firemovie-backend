@@ -97,7 +97,7 @@ class TranslateTests(APITestCase):
 
     def test_unknown_target_language_is_rejected(self):
         with mock.patch(PATCH_URLOPEN) as urlopen:
-            response = self.post(target='de')
+            response = self.post(target='xx')
         self.assertEqual(response.status_code, 400)
         urlopen.assert_not_called()
 
@@ -105,6 +105,12 @@ class TranslateTests(APITestCase):
         reply = '{"source_language": "fr", "translation": "Hi"}'
         with mock.patch(PATCH_URLOPEN, return_value=FakeResponse(reply)):
             self.assertEqual(self.post(text='a' * 1500).status_code, 200)
+
+    def test_every_language_of_the_app_is_a_target(self):
+        reply = '{"source_language": "fr", "translation": "x"}'
+        for code in ('en', 'fr', 'de', 'es', 'pt', 'ru', 'ar', 'ja', 'ko'):
+            with mock.patch(PATCH_URLOPEN, return_value=FakeResponse(reply)):
+                self.assertEqual(self.post(target=code).status_code, 200, code)
 
     def test_text_over_limit_is_rejected(self):
         with mock.patch(PATCH_URLOPEN) as urlopen:
@@ -182,7 +188,7 @@ class TranslatePageTests(APITestCase):
     def test_wrong_requests_are_refused(self):
         with mock.patch(PATCH_URLOPEN) as urlopen:
             self.assertEqual(self.post().status_code, 400)
-            self.assertEqual(self.post('title', target='de').status_code, 400)
+            self.assertEqual(self.post('title', target='xx').status_code, 400)
             self.assertEqual(self.post(*[f'comment:{n}' for n in range(25)]).status_code, 400)
             self.client.force_authenticate(None)
             self.assertEqual(self.post('title').status_code, 401)
