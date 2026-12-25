@@ -88,10 +88,14 @@ _QUERY = '''SELECT ?film ?p ?v ?name ?person ?code WHERE {
 
 
 def _ask(film_ids):
-    query = _QUERY % (
+    return ask_wikidata(_QUERY % (
         ' '.join(f'"{film_id}"' for film_id in film_ids),
         ' '.join(f'wdt:{key}' for key in (COUNTRY, COMPANY, *JOBS)),
-    )
+    ))
+
+
+def ask_wikidata(query):
+    """The rows of a SPARQL query. Raises OSError or ValueError."""
     request = Request(
         WIKIDATA_URL,
         data=urlencode({'query': query}).encode(),

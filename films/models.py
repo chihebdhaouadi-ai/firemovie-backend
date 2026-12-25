@@ -93,6 +93,18 @@ class FilmCredit(models.Model):
         ]
 
 
+class FilmLinks(models.Model):
+    """Films to go on with from a film, best first (films/links.py)."""
+
+    film_id = models.CharField(max_length=20, unique=True)
+    related = models.JSONField(default=list, blank=True)
+    similar = models.JSONField(default=list, blank=True)
+    read_at = models.DateTimeField(db_index=True)
+
+    class Meta:
+        db_table = 'film_links'
+
+
 class FilmEntry(models.Model):
     class ListType(models.TextChoices):
         TOP_5 = 'top_5', 'Top 5'

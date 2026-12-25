@@ -13,6 +13,7 @@ from config.guests import GuestFilmsMixin
 from takes.services import friend_ids
 
 from .catalog import film_backdrop_stills, film_detail, try_stored_film
+from .links import films_like
 from .models import Film, FilmEntry
 from .serializers import PageParamSerializer
 from .services import lists_containing
@@ -178,6 +179,11 @@ class FilmStillsView(GuestFilmsMixin, APIView):
             # The RapidAPI images source is optional; Watchmode's backdrop stands in.
             payload = film_backdrop_stills(film_id)
         return Response(payload)
+
+
+class FilmsLikeView(GuestFilmsMixin, APIView):
+    def get(self, request, film_id):
+        return Response(films_like(film_id))
 
 
 class PersonDetailView(GuestFilmsMixin, APIView):
