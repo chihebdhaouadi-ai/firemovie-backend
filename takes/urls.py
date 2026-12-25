@@ -5,6 +5,7 @@ from . import views
 urlpatterns = [
     path('topics/', views.create_topic, name='takes_create_topic'),
     path('explore/', views.explore_takes, name='takes_explore'),
+    path('explore/choices/', views.explore_choices, name='takes_explore_choices'),
     path('friends/takes/', views.friend_takes, name='takes_friend_takes'),
     path('friends/stories/', views.friend_stories, name='takes_friend_stories'),
     path('me/takes/', views.my_takes, name='takes_my_takes'),
