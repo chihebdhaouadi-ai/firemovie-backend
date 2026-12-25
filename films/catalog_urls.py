@@ -27,6 +27,11 @@ urlpatterns = [
         name='film_stills',
     ),
     re_path(
+        r'^(?P<film_id>tt\d{1,10})/more/$',
+        catalog_views.FilmsLikeView.as_view(),
+        name='films_like',
+    ),
+    re_path(
         r'^people/(?P<person_id>nm\d{1,10})/$',
         catalog_views.PersonDetailView.as_view(),
         name='person_detail',
