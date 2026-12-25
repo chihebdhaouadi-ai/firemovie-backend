@@ -7,9 +7,8 @@ from rest_framework.test import APITestCase
 from . import links
 from .models import Film, FilmLinks
 
-CASINO, GOODFELLAS, HEAT, SCOOB = 'tt0112641', 'tt0099685', 'tt0113277', 'tt3152592'
-SCORSESE, MANN = 'Q41148', 'Q47100'
-GANGSTER, SHOW = 'Q7444356', 'Q9999'
+FIRST, SECOND, THIRD, HEAT, SCOOB = 'tt0068646', 'tt0071562', 'tt0099674', 'tt0113277', 'tt3152592'
+GANGSTER, TRILOGY = 'Q7444356', 'Q3225260'
 
 
 def _row(**values):
@@ -25,64 +24,79 @@ def _prop(key):
 
 
 ABOUT = [
-    _row(p=_prop('P57'), x=_entity(SCORSESE)),
+    _row(p=_prop('P179'), x=_entity(TRILOGY)),
+    _row(p=_prop('P156'), x=_entity('Q184768')),
     _row(p=_prop('P136'), x=_entity(GANGSTER)),
     _row(p=_prop('P136'), x=_entity('Q130232')),
     _row(p=_prop('P921'), x=_entity('Q11416')),
 ]
+# The third first, and the second twice: from the series and as the next one.
 RELATED = [
-    _row(film=GOODFELLAS, languages=73, weight=4),
-    _row(film=GOODFELLAS, languages=73, weight=1),
-    _row(film=CASINO, languages=60, weight=4),
-    _row(film=HEAT, languages=60, weight=1),
+    _row(film=THIRD, series=_entity(TRILOGY)),
+    _row(film=SECOND, series=_entity(TRILOGY)),
+    _row(film=FIRST, series=_entity(TRILOGY)),
+    _row(film=SECOND, series=_entity('Q184768')),
 ]
 SIMILAR = [
-    _row(film=other, languages=60, p='P136', x=_entity(GANGSTER), director=_entity(director))
-    for other, director in ((CASINO, SCORSESE), (GOODFELLAS, SCORSESE), (HEAT, MANN), (SCOOB, SHOW))
+    _row(film=other, languages=60, p='P136', x=_entity(GANGSTER))
+    for other in (FIRST, SECOND, HEAT, SCOOB)
 ] + [
     # Shares a subject only.
-    _row(film='tt0034492', languages=99, p='P921', x=_entity('Q11416'), director=_entity(SHOW)),
+    _row(film='tt0034492', languages=99, p='P921', x=_entity('Q11416')),
 ]
 
 
 class FilmsLikeTests(APITestCase):
     def setUp(self):
         cache.clear()
-        for film_id, title, genres in (
-            (CASINO, 'Casino', ['Crime', 'Drama']),
-            (GOODFELLAS, 'Goodfellas', ['Biography', 'Crime', 'Drama']),
-            (HEAT, 'Heat', ['Action', 'Crime', 'Drama']),
-            (SCOOB, 'Scoob!', ['Animation', 'Crime']),
+        for film_id, title, year, genres in (
+            (FIRST, 'The Godfather', 1972, ['Crime', 'Drama']),
+            (SECOND, 'Part II', 1974, ['Crime', 'Drama']),
+            (THIRD, 'Part III', 1990, ['Crime', 'Drama']),
+            (HEAT, 'Heat', 1995, ['Action', 'Crime', 'Drama']),
+            (SCOOB, 'Scoob!', 2020, ['Animation', 'Crime']),
         ):
             Film.objects.create(
-                imdb_id=film_id, title=title, year=1995, overview='x', genres=genres,
+                imdb_id=film_id, title=title, year=year, overview='x', genres=genres,
                 poster_url=f'https://m.media-amazon.com/{film_id}.jpg')
 
     def _read(self, *answers):
         with mock.patch('films.links.ask_wikidata', side_effect=answers) as asked, \
                 mock.patch('films.complete.cover_loads', return_value=True):
-            links.read(CASINO)
+            links.read(FIRST)
         return asked
 
-    def _more(self, film_id=CASINO):
+    def _more(self, film_id=FIRST):
         return self.client.get(f'/api/films/{film_id}/more/').json()
 
-    def test_people_in_common_are_related_and_themes_similar(self):
-        self._read(ABOUT, RELATED[:3], SIMILAR)
+    def test_the_other_parts_are_related_in_the_order_they_came_out(self):
+        self._read(ABOUT, RELATED, SIMILAR)
         body = self._more()
         self.assertTrue(body['ready'])
-        self.assertEqual([film['title'] for film in body['related']], ['Goodfellas'])
-        # Not by the same director, not a cartoon, not for one subject alone.
-        self.assertEqual(body['similar'], [{
+        self.assertEqual([film['title'] for film in body['related']], ['Part II', 'Part III'])
+
+    def test_themes_in_common_are_similar(self):
+        self._read(ABOUT, RELATED, SIMILAR)
+        # Not a part of its story, not a cartoon, not for one subject alone.
+        self.assertEqual(self._more()['similar'], [{
             'film_id': HEAT, 'title': 'Heat', 'year': 1995,
             'poster_url': f'https://m.media-amazon.com/{HEAT}.jpg',
         }])
 
-    def test_a_film_is_in_one_of_the_two(self):
-        self._read(ABOUT, RELATED, SIMILAR)
+    def test_a_universe_is_not_one_story(self):
+        crowd = [
+            _row(film=f'tt{number}', series=_entity('Q642878'))
+            for number in range(links.SERIES_FILMS + 1)
+        ]
+        self._read(ABOUT, crowd + RELATED[3:], SIMILAR)
+        self.assertEqual([film['title'] for film in self._more()['related']], ['Part II'])
+
+    def test_a_film_that_stands_alone_has_similar_ones_only(self):
+        asked = self._read(ABOUT[2:], SIMILAR)
+        self.assertEqual(asked.call_count, 2)
         body = self._more()
-        self.assertEqual([film['title'] for film in body['related']], ['Goodfellas', 'Heat'])
-        self.assertEqual(body['similar'], [])
+        self.assertEqual(body['related'], [])
+        self.assertEqual([film['title'] for film in body['similar']], ['Part II', 'Heat'])
 
     def test_a_film_wikidata_does_not_know_has_none(self):
         asked = self._read([])

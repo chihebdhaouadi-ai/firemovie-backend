@@ -1,8 +1,8 @@
 """Films to go on with from a film's page.
 
-Related films share people or a story: the same series, director, writers or
-cast. Similar films share themes and genres and are by somebody else. Both come
-from Wikidata, are read once in the background and kept.
+Related films are other parts of the same story: prequels, sequels and the rest
+of the series. Similar films share themes and genres. Both come from Wikidata,
+are read once in the background and kept.
 """
 
 import datetime
@@ -24,7 +24,7 @@ logger = logging.getLogger(__name__)
 
 SHOWN = 10
 # Looked at before the ones without a cover or with other genres fall out.
-RELATED_CHECKED = 12
+RELATED_CHECKED = 14
 SIMILAR_CHECKED = 16
 FRESH_FOR = datetime.timedelta(days=60)
 # Each film read may need some twenty new ones from OMDb, which answers 1000 a day.
@@ -36,10 +36,12 @@ SIMILAR_LANGUAGES = 30
 # About how many films are above that, to tell rare themes from common ones.
 KNOWN_FILMS = 6000
 
-SERIES, DIRECTOR, WRITER, CAST = 'P179', 'P57', 'P58', 'P161'
+SERIES, FOLLOWS, FOLLOWED_BY = 'P179', 'P155', 'P156'
 GENRE, SUBJECT = 'P136', 'P921'
-# How strongly it ties two films, and how many of a film's own are followed.
-TIES = {SERIES: (12, 3), DIRECTOR: (4, 4), WRITER: (2, 4), CAST: (1, 6)}
+# With more films it is a universe or a studio, not one story.
+SERIES_FILMS = 14
+# All films of Studio Ghibli, which Wikidata has as a series.
+NOT_SERIES = {'Q104830727'}
 # Say too little: drama, comedy, action, adventure, biography, thriller...
 VAGUE_GENRES = {
     'Q130232', 'Q157443', 'Q188473', 'Q24925', 'Q20442589', 'Q645928', 'Q52162262', 'Q1054574',
@@ -56,12 +58,12 @@ def _value(row, key):
 
 
 def _about(film_id):
-    """The film's own series, people, genres and subjects."""
+    """The film's own series, neighbours in it, genres and subjects."""
     known = defaultdict(list)
     for row in ask_wikidata('''SELECT ?p ?x WHERE { %s
   ?film wdt:P345 "%s" . VALUES ?p { %s } ?film ?p ?x }''' % (
             _AS_WRITTEN, film_id,
-            ' '.join(f'wdt:{key}' for key in (*TIES, GENRE, SUBJECT)))):
+            ' '.join(f'wdt:{key}' for key in (SERIES, FOLLOWS, FOLLOWED_BY, GENRE, SUBJECT)))):
         value = _value(row, 'x')
         if value.startswith('Q'):
             known[_value(row, 'p')].append(value)
@@ -73,23 +75,31 @@ def _best(scores):
 
 
 def _related(film_id, known):
-    parts = [
-        '{ VALUES ?x { %s } VALUES ?weight { %d } ?other wdt:%s ?x }' % (
-            ' '.join(f'wd:{item}' for item in known[key][:followed]), weight, key)
-        for key, (weight, followed) in TIES.items() if known[key]
-    ]
+    """The other parts of the film's story, in no order."""
+    series = [item for item in known[SERIES] if item not in NOT_SERIES]
+    neighbours = known[FOLLOWS] + known[FOLLOWED_BY]
+    parts = []
+    if series:
+        # Lists of the best films count as series there, and so does every
+        # film ever made about Batman.
+        parts.append('''{ VALUES ?series { %s }
+  FILTER NOT EXISTS { ?series wdt:P31 wd:Q13406463 }
+  FILTER NOT EXISTS { ?series rdfs:label ?called
+    FILTER(LANG(?called) = "en" && STRENDS(?called, " in film")) }
+  ?other wdt:%s ?series }''' % (' '.join(f'wd:{item}' for item in series), SERIES))
+    if neighbours:
+        parts.append('{ VALUES ?other { %s } BIND(?other AS ?series) }' % (
+            ' '.join(f'wd:{item}' for item in neighbours)))
     if not parts:
         return []
-    scores, fame = Counter(), {}
-    for row in ask_wikidata('SELECT ?film ?languages ?weight WHERE { %s { %s } %s }' % (
-            _AS_WRITTEN, ' UNION '.join(parts), _FILMS % RELATED_LANGUAGES)):
-        other = _value(row, 'film')
-        if other == film_id:
-            continue
-        fame[other] = int(row['languages']['value'])
-        scores[other] += int(row['weight']['value'])
-    # Between equals, the better known.
-    return _best({other: score + fame[other] / 1000 for other, score in scores.items()})
+    found = defaultdict(set)
+    for row in ask_wikidata('SELECT ?film ?series WHERE { %s { %s } %s %s }' % (
+            _AS_WRITTEN, ' UNION '.join(parts), _FILMS % RELATED_LANGUAGES,
+            # Television specials belong to a series, but are not a part of it.
+            'FILTER NOT EXISTS { ?other wdt:P31 wd:Q506240 }')):
+        found[_value(row, 'series')].add(_value(row, 'film'))
+    films = set().union(*(group for group in found.values() if len(group) <= SERIES_FILMS))
+    return sorted(films - {film_id})
 
 
 def _similar(film_id, known):
@@ -97,19 +107,17 @@ def _similar(film_id, known):
     if not themes:
         return []
     themes += [(SUBJECT, item) for item in known[SUBJECT]]
-    fame, sharing, own = {}, defaultdict(set), set()
+    fame, sharing = {}, defaultdict(set)
     for row in ask_wikidata(
-            'SELECT ?film ?languages ?p ?x ?director WHERE { %s { %s } %s ?other wdt:%s ?director }' % (
+            'SELECT ?film ?languages ?p ?x WHERE { %s { %s } %s }' % (
                 _AS_WRITTEN,
                 ' UNION '.join(
                     '{ VALUES ?x { wd:%s } VALUES ?p { "%s" } ?other wdt:%s ?x }' % (item, key, key)
                     for key, item in themes),
-                _FILMS % SIMILAR_LANGUAGES, DIRECTOR)):
+                _FILMS % SIMILAR_LANGUAGES)):
         other = _value(row, 'film')
         fame[other] = int(row['languages']['value'])
         sharing[row['p']['value'], _value(row, 'x')].add(other)
-        if _value(row, 'director') in known[DIRECTOR]:
-            own.add(other)
     scores, same_genre = Counter(), set()
     for (key, _), films in sharing.items():
         # Half of all films are about love; few are about gambling.
@@ -121,7 +129,7 @@ def _similar(film_id, known):
     return _best({
         other: score + .8 * math.log(fame[other])
         for other, score in scores.items()
-        if other in same_genre and other not in own and other != film_id
+        if other in same_genre and other != film_id
     })
 
 
@@ -155,13 +163,20 @@ def _kept(film_ids, limit):
     return [row['film_id'] for row in complete]
 
 
+def _in_order(film_ids):
+    """As they came out, so a story reads from its beginning."""
+    years = dict(Film.objects.filter(imdb_id__in=film_ids).values_list('imdb_id', 'year'))
+    return sorted(film_ids, key=lambda film_id: (years.get(film_id) or 9999, film_id))
+
+
 def read(film_id):
     known = _about(film_id)
-    related = _kept(_related(film_id, known), RELATED_CHECKED)
-    others = [other for other in _similar(film_id, known) if other not in related]
+    parts = _related(film_id, known)
+    related = _in_order(_kept(parts, RELATED_CHECKED))
+    others = [other for other in _similar(film_id, known) if other not in parts]
     similar = _by_genres(film_id, _kept(others, SIMILAR_CHECKED))
     FilmLinks.objects.update_or_create(film_id=film_id, defaults={
-        'related': related[:SHOWN], 'similar': similar[:SHOWN], 'read_at': timezone.now(),
+        'related': related, 'similar': similar[:SHOWN], 'read_at': timezone.now(),
     })
 
 
@@ -191,7 +206,7 @@ def _start(film_id):
 
 
 def films_like(film_id):
-    """Related and similar films. `ready` is false while they are being read
+    """Other parts of the film's story, and films like it. `ready` is false while they are being read
     for the first time: ask again in a few seconds."""
     links = FilmLinks.objects.filter(film_id=film_id).first()
     if links is None:
