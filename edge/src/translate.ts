@@ -13,7 +13,11 @@ export const TRANSLATE_PATH = "/api/takes/translate/";
 export const TRANSLATE_PAGE_PATH = /^\/api\/takes\/\d+\/translate\/$/;
 
 const MODEL = "@cf/google/gemma-4-26b-a4b-it";
-const LANGUAGES: Record<string, string> = { en: "English", fr: "French", ar: "Arabic", ru: "Russian" };
+/** The app's languages. Django has the same list (takes/translation.py). */
+const LANGUAGES: Record<string, string> = {
+  en: "English", fr: "French", de: "German", es: "Spanish", pt: "Brazilian Portuguese",
+  ru: "Russian", ar: "Arabic", ja: "Japanese", ko: "Korean",
+};
 /** New translations a member may ask for in a day, so nobody uses up everyone's free allowance. */
 export const DAILY_LIMIT = 200;
 /** Far above the longest take (1500 characters), even when every letter is escaped. */
