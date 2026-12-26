@@ -6,3 +6,9 @@ class ProfileError(APIException):
 
     def __init__(self, code, detail):
         super().__init__(detail=detail, code=code)
+
+
+class GoogleSignInError(APIException):
+    def __init__(self, code, detail, status_code=400):
+        self.status_code = status_code
+        super().__init__(detail=detail, code=code)

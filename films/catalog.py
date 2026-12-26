@@ -7,6 +7,7 @@ from .movie_source import (
     fetch_film_detail,
     watch_providers,
 )
+from .sagas import KNOWN
 from .trailers import trailer_youtube_id
 from .watchmode import title_extras
 
@@ -19,9 +20,37 @@ def stored_film(film_id):
         detail = fetch_film_detail(film_id)
         film, _ = Film.objects.update_or_create(
             imdb_id=film_id,
-            defaults={field: detail[field] for field in STORED_FIELDS},
+            defaults={
+                **{field: detail[field] for field in STORED_FIELDS},
+                'rated': detail.get('rated', ''),
+            },
         )
     return film
+
+
+def _rated(film):
+    """Films kept before ratings were are asked about once, when opened."""
+    if film.rated is None:
+        try:
+            film.rated = fetch_film_detail(film.imdb_id).get('rated', '')
+        except FilmNotFound:
+            film.rated = ''
+        except (MovieSourceNotConfigured, MovieSourceUnavailable):
+            return None
+        Film.objects.filter(pk=film.pk).update(rated=film.rated)
+    return film.rated or None
+
+
+def films_at_hand(film_ids):
+    """The films of a list by id, without asking the movie source: joining a
+    saga puts dozens on a list at once. Those of a saga nobody has opened yet
+    come with their title and poster only, and are not saved."""
+    films = {
+        film_id: Film(imdb_id=film_id, title=KNOWN[film_id][0], poster_url=KNOWN[film_id][1])
+        for film_id in film_ids if film_id in KNOWN
+    }
+    films.update(Film.objects.in_bulk(film_ids, field_name='imdb_id'))
+    return films
 
 
 def try_stored_film(film_id):
@@ -58,6 +87,7 @@ def film_detail(film_id):
     return {
         'film_id': film.imdb_id,
         **{field: getattr(film, field) for field in STORED_FIELDS},
+        'rated': _rated(film),
         # The app plays this in its own player; trailer_url is the plain link.
         'trailer_youtube_id': video_id,
         'backdrop_url': extras.get('backdrop_url'),

@@ -1,12 +1,17 @@
 import tempfile
 from datetime import timedelta
+from unittest import mock
 
 from django.contrib.auth import get_user_model
 from django.utils import timezone
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import connection
 from django.test import override_settings
+from django.test.utils import CaptureQueriesContext
 from rest_framework.test import APITestCase
 
+from films.models import Person
+from films.movie_source import MovieSourceUnavailable
 from social.models import FriendRequest
 
 from .models import FilmReaction, Tag, Take, TakeComment, TakeCommentVote, TakeVote
@@ -227,6 +232,22 @@ class TakeTests(APITestCase):
         self.assertEqual(data['reaction'], 'made_think')
         self.assertTrue(data['is_mine'])
         self.assertFalse(data['is_most_helpful'])
+
+    def test_take_keeps_its_title(self):
+        FilmReaction.objects.create(film_id=FILM, user=self.viewer, reaction='loved')
+        self.client.force_authenticate(self.viewer)
+        response = self.client.post(self.url, {'title': '  A classic  ', 'body': 'Hi.'}, format='json')
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.json()['title'], 'A classic')
+        feed = self.client.get(self.url).json()
+        self.assertEqual(feed[0]['title'], 'A classic')
+
+    def test_take_can_use_the_wizard_express_skin(self):
+        FilmReaction.objects.create(film_id=FILM, user=self.viewer, reaction='loved')
+        self.client.force_authenticate(self.viewer)
+        response = self.client.post(self.url, {'body': 'All aboard.', 'skin': 'wizard_express'}, format='json')
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.json()['skin'], 'wizard_express')
 
     def test_take_skin_defaults_to_normal(self):
         FilmReaction.objects.create(film_id=FILM, user=self.viewer, reaction='loved')
@@ -533,6 +554,94 @@ class TopicTests(APITestCase):
         self.assertEqual(feed[0]['film']['film_id'], 'tt0000002')
         self.assertEqual(feed[0]['tag'], 'question')
 
+    def _explore_ids(self, query=''):
+        return [item['id'] for item in self.client.get(f'/api/takes/explore/{query}').json()]
+
+    def test_explore_pages_reach_every_take_once_by_date(self):
+        now = timezone.now()
+        takes = [
+            Take.objects.create(film_id='tt1', author=self.ana, tag='question', body=f'Q{i}')
+            for i in range(65)
+        ]
+        # Dates that disagree with ids, and a few that are the same.
+        for i, take in enumerate(takes):
+            Take.objects.filter(pk=take.pk).update(created_at=now - timedelta(minutes=(i * 7) % 60))
+        seen, before = [], ''
+        for size in (30, 30, 5, 0):
+            page = self._explore_ids(before)
+            self.assertEqual(len(page), size)
+            seen += page
+            before = f'?before={seen[-1]}'
+        expected = list(Take.objects.order_by('-created_at', '-id').values_list('id', flat=True))
+        self.assertEqual(seen, expected)
+
+    def test_explore_page_after_a_deleted_take_carries_on(self):
+        ids = [
+            Take.objects.create(film_id='tt1', author=self.ana, tag='question', body=f'Q{i}').id
+            for i in range(4)
+        ]
+        Take.objects.filter(pk=ids[2]).delete()
+        self.assertEqual(self._explore_ids(f'?before={ids[2]}'), [ids[1], ids[0]])
+
+    def test_guests_read_and_change_nothing(self):
+        self.ana.username = 'ana@example.com'
+        self.ana.save()
+        FilmReaction.objects.create(film_id=FILM, user=self.ana, reaction='loved')
+        take = Take.objects.create(film_id=FILM, author=self.ana, tag='question', body='Why?')
+        poll = Take.objects.create(film_id='', author=self.ana, tag='poll', body='Pick')
+        reply = TakeComment.objects.create(take=take, author=self.ana, body='Because @ana@example.com')
+        TakeVote.objects.create(take=take, user=self.viewer, kind='like')
+        self.client.force_authenticate(None)
+
+        reads = {
+            path: self.client.get(f'/api/takes/{path}')
+            for path in (
+                'explore/', 'top/', 'topics/trending/', f'films/{FILM}/summary/',
+                f'films/{FILM}/takes/', f'takes/{take.id}/', f'takes/{take.id}/comments/',
+            )
+        }
+        for path, response in reads.items():
+            self.assertEqual(response.status_code, 200, path)
+            # An email address used as a name never leaves the server.
+            self.assertNotIn('@example.com', response.content.decode(), path)
+        item = reads[f'takes/{take.id}/'].json()
+        self.assertEqual(item['author_name'], 'ana')
+        self.assertEqual((item['is_mine'], item['my_votes'], item['is_saved']), (False, [], False))
+        self.assertEqual(item['votes']['like'], 1)
+        self.assertEqual(reads[f'films/{FILM}/summary/'].json()['my_reactions'], [])
+
+        for method, path in (
+            ('get', 'friends/takes/'), ('get', 'friends/stories/'), ('get', 'me/takes/'), ('get', 'saved/'),
+            ('get', f'films/{FILM}/friends/'), ('get', 'leaderboard/'),
+            ('post', 'topics/'), ('post', f'films/{FILM}/takes/'), ('put', f'films/{FILM}/reaction/'),
+            ('patch', f'takes/{take.id}/'), ('delete', f'takes/{take.id}/'),
+            ('post', f'takes/{take.id}/comments/'), ('put', f'takes/{take.id}/votes/like/'),
+            ('put', f'takes/{take.id}/save/'), ('post', f'takes/{take.id}/report/'),
+            ('post', f'takes/{take.id}/share/'), ('post', f'takes/{poll.id}/poll/'),
+            ('put', f'comments/{reply.id}/votes/like/'), ('post', 'translate/'),
+        ):
+            response = getattr(self.client, method)(f'/api/takes/{path}', {}, format='json')
+            self.assertEqual(response.status_code, 401, (method, path))
+        self.assertTrue(Take.objects.filter(pk=take.pk, body='Why?').exists())
+
+    def test_members_still_see_full_usernames(self):
+        self.ana.username = 'ana@example.com'
+        self.ana.save()
+        Take.objects.create(film_id=FILM, author=self.ana, tag='question', body='Why?')
+        self.assertEqual(self.client.get('/api/takes/explore/').json()[0]['author_name'], 'ana@example.com')
+
+    def test_explore_filters_by_tag(self):
+        self.post('A question', 'question', film='tt0000001')
+        self.post('A discussion', 'discussion', film='tt0000002')
+        feed = self.client.get('/api/takes/explore/?tag=question').json()
+        self.assertEqual([item['body'] for item in feed], ['A question'])
+        bad = self.client.get('/api/takes/explore/?tag=nonsense')
+        self.assertEqual((bad.status_code, bad.json()['code']), (400, 'invalid_tag'))
+
+    def test_explore_ignores_an_unusable_before(self):
+        self.post('A question', 'question', film='tt0000001')
+        for value in ('', 'abc', '-1', '9' * 40):
+            self.assertEqual(len(self._explore_ids(f'?before={value}')), 1)
 
     def test_trending_ranks_recent_topics_by_replies_and_votes(self):
         self.post('Quiet question', 'question', film='tt0000001')
@@ -610,14 +719,13 @@ class TopicCreateTests(APITestCase):
         self.assertIn('takes/', response.json()['image_url'])
         self.assertEqual(Take.objects.get().tag, 'discussion')
 
-    def test_hot_take_tag_is_serialized_and_appears_in_explore(self):
+    def test_hot_takes_are_discussions_now(self):
         response = self.post(body='A bold film opinion', tag='hot_take', film_id=FILM)
         self.assertEqual(response.status_code, 201)
-        self.assertEqual(response.json()['tag'], 'hot_take')
-
-        feed = self.client.get('/api/takes/explore/').json()
-        self.assertEqual(feed[0]['tag'], 'hot_take')
-        self.assertEqual(feed[0]['body'], 'A bold film opinion')
+        self.assertEqual(response.json()['tag'], 'discussion')
+        old = Take.objects.create(film_id=FILM, author=self.viewer, tag='hot_take', body='Old one')
+        found = self.client.get('/api/takes/explore/', {'tag': 'discussion'}).json()
+        self.assertEqual({take['id'] for take in found}, {old.id, response.json()['id']})
 
     def test_topic_needs_a_movie_or_a_photo(self):
         response = self.post(body='Just words', tag='question')
@@ -1019,3 +1127,189 @@ class PollAndSceneTests(APITestCase):
         body = response.json()
         self.assertEqual([option['label'] for option in body['poll_options']], ['Memento', 'Inception'])
         self.assertTrue(body['spoiler'])
+
+
+class TopicTitleTests(APITestCase):
+    def setUp(self):
+        from django.contrib.auth import get_user_model
+        self.user = get_user_model().objects.create_user(username='titler', password='pw-123456')
+        self.client.force_authenticate(self.user)
+
+    def test_topic_keeps_its_title_and_title_is_optional(self):
+        response = self.client.post('/api/takes/topics/', {
+            'title': '  Did Joker win?  ', 'body': 'He proved his point without killing Batman.', 'tag': 'question',
+            'film_id': 'tt0468569',
+        }, format='multipart')
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.json()['title'], 'Did Joker win?')
+        response = self.client.post('/api/takes/topics/', {'body': 'No title here', 'tag': 'question', 'film_id': 'tt0468569'},
+                                    format='multipart')
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.json()['title'], '')
+
+    def test_title_is_limited(self):
+        response = self.client.post('/api/takes/topics/', {'title': 'x' * 121, 'body': 'b', 'tag': 'question', 'film_id': 'tt0468569'},
+                                    format='multipart')
+        self.assertEqual(response.status_code, 400)
+
+
+@override_settings(MEDIA_ROOT=tempfile.mkdtemp())
+class CommentPhotoTests(APITestCase):
+    def setUp(self):
+        User = get_user_model()
+        self.viewer = User.objects.create_user(username='viewer', password='pw-123456')
+        self.client.force_authenticate(self.viewer)
+        self.topic = Take.objects.create(film_id=FILM, author=self.viewer, tag='question', body='Why?')
+        self.url = f'/api/takes/takes/{self.topic.id}/comments/'
+
+    def photo(self, content_type='image/png', size=1024):
+        return SimpleUploadedFile('pic.png', b'x' * size, content_type=content_type)
+
+    def test_a_comment_can_carry_a_photo_with_or_without_text(self):
+        response = self.client.post(self.url, {'body': 'Look', 'image': self.photo()}, format='multipart')
+        self.assertEqual(response.status_code, 201)
+        self.assertIn('/comments/', response.json()['image_url'])
+        only_photo = self.client.post(self.url, {'image': self.photo()}, format='multipart')
+        self.assertEqual(only_photo.status_code, 201)
+        self.assertEqual(only_photo.json()['body'], '')
+        listed = self.client.get(self.url).json()
+        self.assertTrue(all(item['image_url'] for item in listed))
+
+    def test_an_empty_comment_is_refused(self):
+        response = self.client.post(self.url, {'body': '  '}, format='json')
+        self.assertEqual(response.status_code, 400)
+
+    def test_only_small_images_are_accepted(self):
+        bad_type = self.client.post(
+            self.url, {'image': self.photo(content_type='application/pdf')}, format='multipart'
+        )
+        self.assertEqual(bad_type.status_code, 400)
+        too_big = self.client.post(
+            self.url, {'image': self.photo(size=5 * 1024 * 1024 + 1)}, format='multipart'
+        )
+        self.assertEqual(too_big.status_code, 400)
+
+    def test_plain_comments_have_no_photo(self):
+        response = self.client.post(self.url, {'body': 'Text only'}, format='json')
+        self.assertIsNone(response.json()['image_url'])
+
+
+class CommentAuthorTests(APITestCase):
+    def test_comments_carry_the_authors_photo_and_frame(self):
+        User = get_user_model()
+        viewer = User.objects.create_user(username='viewer', password='pw-123456')
+        viewer.equipped_frame = 'gold'
+        viewer.save(update_fields=['equipped_frame'])
+        topic = Take.objects.create(film_id=FILM, author=viewer, tag='question', body='Why?')
+        self.client.force_authenticate(viewer)
+        item = self.client.post(
+            f'/api/takes/takes/{topic.id}/comments/', {'body': 'Hi'}, format='json'
+        ).json()
+        self.assertEqual(item['author_frame'], 'gold')
+        self.assertIn('author_avatar', item)
+        self.assertIsNone(item['author_avatar'])
+
+
+PHOTO = 'https://m.media-amazon.com/nolan.jpg'
+
+
+class PersonTopicTests(APITestCase):
+    """Topics about an actor, a director or anyone else on a film's crew."""
+
+    def setUp(self):
+        self.viewer = get_user_model().objects.create_user(username='viewer', password='pw-123456')
+        self.client.force_authenticate(self.viewer)
+        self.nolan = Person.objects.create(
+            imdb_id='nm0634240', name='Christopher Nolan', job='Director', photo_url=PHOTO,
+        )
+
+    def post(self, **data):
+        return self.client.post(
+            '/api/takes/topics/', {'title': 'His best decade?', 'body': 'I say the 2000s.', 'tag': 'question', **data}, format='multipart',
+        )
+
+    def test_a_topic_can_be_about_a_person(self):
+        response = self.post(person_id='nm0634240')
+        self.assertEqual(response.status_code, 201)
+        expected = {
+            'person_id': 'nm0634240', 'name': 'Christopher Nolan', 'job': 'Director',
+            'photo_url': PHOTO,
+        }
+        self.assertEqual(response.json()['person'], expected)
+        self.assertEqual(self.client.get('/api/takes/explore/').json()[0]['person'], expected)
+
+    def test_other_posts_have_no_person(self):
+        self.assertIsNone(self.post(film_id=FILM).json()['person'])
+
+    def test_a_film_or_a_person_not_both_and_not_neither(self):
+        self.assertEqual(self.post(film_id=FILM, person_id='nm0634240').json()['code'], 'one_subject')
+        self.assertEqual(self.post().json()['code'], 'topic_needs_subject')
+
+    def test_details_are_needed(self):
+        self.assertEqual(self.post(body='', film_id=FILM).status_code, 400)
+
+    def test_someone_new_is_looked_up_once_and_unknown_ids_are_refused(self):
+        with mock.patch('films.suggestions.person_detail',
+                        return_value={'name': 'Greta Gerwig', 'photo_url': PHOTO}) as lookup:
+            self.assertEqual(self.post(person_id='nm1950086').json()['person']['name'], 'Greta Gerwig')
+            self.post(person_id='nm1950086')
+        self.assertEqual(lookup.call_count, 1)
+        self.assertEqual(self.post(person_id='nope').json()['code'], 'person_not_found')
+
+    def test_a_suggested_person_gets_the_imdb_photo_or_stays_as_is(self):
+        Person.objects.create(imdb_id='nm0000003', name='Suggested', photo_url='https://image.tmdb.org/t/p/h632/AbCdEf12345.jpg')
+        with mock.patch('films.suggestions.person_detail', side_effect=MovieSourceUnavailable()):
+            first = self.post(person_id='nm0000003').json()['person']
+        self.assertEqual(first['photo_url'], '/api/films/people/photo/AbCdEf12345.jpg')
+        with mock.patch('films.suggestions.person_detail', return_value={'name': 'S', 'photo_url': PHOTO}):
+            second = self.post(person_id='nm0000003').json()['person']
+        self.assertEqual((second['name'], second['photo_url']), ('Suggested', PHOTO))
+
+    def test_explore_asks_no_more_for_more_people(self):
+        def queries():
+            with CaptureQueriesContext(connection) as context:
+                self.client.get('/api/takes/explore/')
+            return len(context)
+
+        self.post(person_id='nm0634240')
+        one = queries()
+        Person.objects.create(imdb_id='nm0000002', name='Someone', photo_url=PHOTO)
+        self.post(person_id='nm0000002')
+        self.assertEqual(queries(), one)
+
+
+@override_settings(MEDIA_ROOT=tempfile.mkdtemp())
+class VideoTopicTests(APITestCase):
+    MP4 = b'\x00\x00\x00\x18ftypmp42' + b'x' * 64
+
+    def setUp(self):
+        self.client.force_authenticate(get_user_model().objects.create_user(username='v', password='pw-123456'))
+
+    def post(self, name='clip.mp4', data=MP4, **fields):
+        return self.client.post('/api/takes/topics/', {
+            'title': 'Watch the light', 'body': 'Frame by frame.', 'tag': 'discussion',
+            'video': SimpleUploadedFile(name, data, content_type='video/mp4'), **fields,
+        }, format='multipart')
+
+    def test_a_video_can_be_the_topic(self):
+        response = self.post()
+        self.assertEqual(response.status_code, 201)
+        self.assertIn('takes/videos/', response.json()['video_url'])
+        self.assertIn('takes/videos/', self.client.get('/api/takes/explore/').json()[0]['video_url'])
+
+    def test_it_can_also_be_about_a_film(self):
+        self.assertEqual(self.post(film_id=FILM).json()['film_id'], FILM)
+
+    def test_only_real_videos_up_to_the_limit(self):
+        self.assertEqual(self.post(name='clip.exe').json()['code'], 'invalid_video')
+        self.assertEqual(self.post(data=b'<html>not a video</html>').json()['code'], 'invalid_video')
+        with mock.patch('takes.views.MAX_TOPIC_VIDEO_BYTES', 10):
+            self.assertEqual(self.post().json()['code'], 'video_too_large')
+
+    def test_a_photo_or_a_video(self):
+        photo = SimpleUploadedFile('p.png', b'x', content_type='image/png')
+        self.assertEqual(self.post(image=photo).json()['code'], 'one_attachment')
+
+    def test_other_posts_have_no_video(self):
+        response = self.client.post('/api/takes/topics/', {'body': 'b', 'tag': 'question', 'film_id': FILM})
+        self.assertIsNone(response.json()['video_url'])

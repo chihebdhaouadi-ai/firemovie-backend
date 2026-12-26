@@ -1,14 +1,19 @@
+import datetime
+
 from django.shortcuts import get_object_or_404
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.authtoken.models import Token
 from takes import reputation
 
 from .errors import ProfileError
+from .google import sign_in_with_google, verify_id_token
 from .models import User
 from .serializers import (
+    GoogleLoginSerializer,
     LoginSerializer,
     ProfileUpdateSerializer,
     PublicProfileSerializer,
@@ -59,6 +64,21 @@ def login_view(request):
     }, status=status.HTTP_200_OK)
 
 
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def google_login_view(request):
+    serializer = GoogleLoginSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    identity = verify_id_token(serializer.validated_data['id_token'])
+    user, is_new = sign_in_with_google(identity, serializer.validated_data['password'])
+    token, _ = Token.objects.get_or_create(user=user)
+    return Response({
+        'token': token.key,
+        'is_new': is_new,
+        'user': UserSerializer(user, context={'request': request}).data,
+    })
+
+
 @api_view(['GET', 'PATCH'])
 @permission_classes([IsAuthenticated])
 def profile_view(request):
@@ -82,3 +102,46 @@ def profile_view(request):
 def public_profile_view(request, user_id):
     user = get_object_or_404(User, pk=user_id)
     return Response(PublicProfileSerializer(user, context={'request': request}).data)
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def public_profile_content(request, user_id):
+    from .profile_content import profile_content
+
+    user = get_object_or_404(User, pk=user_id)
+    return Response(profile_content(user, request.user, request))
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def user_activity(request, user_id):
+    """What someone did lately, for their friends and themselves only."""
+    from .activity import activity, may_see_activity, read_cursor, read_span
+
+    user = get_object_or_404(User, pk=user_id)
+    if not may_see_activity(request.user, user):
+        raise PermissionDenied('Only friends see this.', code='friends_only')
+    query = request.query_params
+    if 'from' in query:
+        # One day of the calendar; 25 hours when the clocks go back.
+        span = read_span(query['from'], query.get('to'), datetime.timedelta(hours=26))
+        if span is None:
+            raise ValidationError('Bad from or to.')
+        return Response(activity(user, request.user, span=span))
+    return Response(activity(user, request.user, read_cursor(query.get('before'))))
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def user_activity_calendar(request, user_id):
+    """What someone did in a month, in short, for the same people."""
+    from .activity import calendar, may_see_activity, read_span
+
+    user = get_object_or_404(User, pk=user_id)
+    if not may_see_activity(request.user, user):
+        raise PermissionDenied('Only friends see this.', code='friends_only')
+    query = request.query_params
+    span = read_span(query.get('from'), query.get('to'), datetime.timedelta(days=32))
+    if span is None:
+        raise ValidationError('Bad from or to.')
+    return Response(calendar(user, span))

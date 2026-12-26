@@ -3,6 +3,9 @@ import sys
 from pathlib import Path
 
 import dj_database_url
+from django.core.exceptions import ImproperlyConfigured
+from redis.backoff import NoBackoff
+from redis.retry import Retry
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -61,6 +64,7 @@ INSTALLED_APPS = [
     'rest_framework',
     'rest_framework.authtoken',
     'corsheaders',
+    'channels',
     'accounts',
     'films',
     'reviews',
@@ -70,6 +74,8 @@ INSTALLED_APPS = [
     'articles',
     'upcoming',
     'messaging',
+    'movielists',
+    'realtime',
 ]
 
 # Where the landing page's "Join" buttons send visitors (the FilmSage web app).
@@ -104,11 +110,31 @@ TEMPLATES = [
     },
 ]
 WSGI_APPLICATION = 'config.wsgi.application'
+# Served by uvicorn (see Procfile): HTTP through Django, WebSockets through Channels.
+ASGI_APPLICATION = 'config.asgi.application'
+# HTTP requests one ASGI worker runs at the same time; the rest wait (#29).
+HTTP_CONCURRENCY = int(os.environ.get('HTTP_CONCURRENCY', '4'))
+
+# Realtime events (Django Channels). With REDIS_URL every worker and instance
+# shares one channel layer; without it (local dev, tests) events only reach
+# sockets held by the same process.
+REDIS_URL = os.environ.get('REDIS_URL', '')
+# Off unless set: writes broadcast nothing and Redis is unused (#33). Turning it
+# back on also needs ASGI (uvicorn) and an app built with REALTIME_ENABLED=true.
+REALTIME_ENABLED = os.environ.get('REALTIME_ENABLED', 'False').lower() in ('true', '1')
+if REALTIME_ENABLED and REDIS_URL and not RUNNING_TESTS:
+    from realtime.layers import redis_channel_layer
+
+    CHANNEL_LAYERS = {'default': redis_channel_layer(REDIS_URL)}
+else:
+    CHANNEL_LAYERS = {'default': {'BACKEND': 'channels.layers.InMemoryChannelLayer'}}
 
 DATABASES = {
     'default': dj_database_url.config(
         default=f"sqlite:///{BASE_DIR / 'db.sqlite3'}",
-        conn_max_age=600,
+        # Under ASGI every request runs on a fresh thread, so a kept-open
+        # connection is never reused and only leaks (#29). Close per request.
+        conn_max_age=int(os.environ.get('DB_CONN_MAX_AGE', '0')),
         ssl_require=not DEBUG,
     )
 }
@@ -122,7 +148,24 @@ REST_FRAMEWORK = {
         'rest_framework.permissions.IsAuthenticated',
     ],
     'EXCEPTION_HANDLER': 'config.exceptions.api_exception_handler',
+    # Film reads by people without an account, per address (config/guests.py).
+    'DEFAULT_THROTTLE_RATES': {
+        'guest_films': os.environ.get('GUEST_FILMS_RATE', '60/min'),
+    },
 }
+
+# OAuth client ids whose Google ID tokens we accept: the web client (web and Android
+# builds) and the iOS client. They are public identifiers, not secrets.
+GOOGLE_CLIENT_IDS = [
+    client_id.strip()
+    for client_id in os.environ.get(
+        'GOOGLE_CLIENT_IDS',
+        '226149164109-cdm0kagv9u1bu1oiv2scji0142kotfmo.apps.googleusercontent.com,'
+        '226149164109-e4r533d9o5cjnhadamnaliofh4deo29h.apps.googleusercontent.com',
+    ).split(',')
+    if client_id.strip()
+]
+GOOGLE_TIMEOUT_SECONDS = 8
 
 RAPIDAPI_KEY = os.environ.get('RAPIDAPI_KEY', '')
 RAPIDAPI_HOST = 'online-movie-database.p.rapidapi.com'
@@ -149,6 +192,29 @@ CACHES = {
         'LOCATION': 'filmwise-default',
     }
 }
+# Counts for the guest limit (config/guests.py). Redis lets all workers share them;
+# without it they are in the cache above, one count per process.
+CACHES['guest_limits'] = CACHES['default']
+if REDIS_URL and not RUNNING_TESTS:
+    CACHES['guest_limits'] = {
+        'BACKEND': 'django.core.cache.backends.redis.RedisCache',
+        'LOCATION': REDIS_URL,
+        'KEY_PREFIX': 'guest_limits',
+        # Give up quickly: a page must not wait for a Redis that is down.
+        'OPTIONS': {
+            'socket_connect_timeout': 1,
+            'socket_timeout': 1,
+            'retry': Retry(NoBackoff(), 0),
+        },
+    }
+
+# Whether every request comes through Cloudflare, so its CF- headers can be trusted.
+# True on Render, which sets RENDER itself.
+BEHIND_CLOUDFLARE = (
+    os.environ.get('BEHIND_CLOUDFLARE') or os.environ.get('RENDER', '')
+).lower() in ('true', '1')
+# The Cloudflare zone of our edge Worker: only it may tell us who the visitor is.
+EDGE_WORKER_ZONE = os.environ.get('EDGE_WORKER_ZONE', 'chiheb-dhaouadi.workers.dev')
 
 CORS_ALLOW_ALL_ORIGINS = True
 
@@ -169,7 +235,40 @@ STORAGES = {
 MEDIA_URL = 'media/'
 MEDIA_ROOT = BASE_DIR / 'media'
 
-if os.environ.get('BUCKETEER_BUCKET_NAME'):
+SUPABASE_STORAGE_BUCKET = os.environ.get('SUPABASE_STORAGE_BUCKET', '').strip()
+SUPABASE_S3_ACCESS_KEY_ID = os.environ.get('SUPABASE_S3_ACCESS_KEY_ID', '').strip()
+SUPABASE_S3_SECRET_ACCESS_KEY = os.environ.get('SUPABASE_S3_SECRET_ACCESS_KEY', '').strip()
+SUPABASE_S3_ENDPOINT_URL = os.environ.get('SUPABASE_S3_ENDPOINT_URL', '').strip().rstrip('/')
+SUPABASE_S3_REGION = os.environ.get('SUPABASE_S3_REGION', '').strip()
+
+_supabase_s3_config = {
+    'SUPABASE_STORAGE_BUCKET': SUPABASE_STORAGE_BUCKET,
+    'SUPABASE_S3_ACCESS_KEY_ID': SUPABASE_S3_ACCESS_KEY_ID,
+    'SUPABASE_S3_SECRET_ACCESS_KEY': SUPABASE_S3_SECRET_ACCESS_KEY,
+    'SUPABASE_S3_ENDPOINT_URL': SUPABASE_S3_ENDPOINT_URL,
+    'SUPABASE_S3_REGION': SUPABASE_S3_REGION,
+}
+if any(_supabase_s3_config.values()):
+    missing_supabase_s3_settings = [
+        name for name, value in _supabase_s3_config.items() if not value
+    ]
+    if missing_supabase_s3_settings:
+        raise ImproperlyConfigured(
+            'Supabase Storage configuration is incomplete; missing: '
+            + ', '.join(missing_supabase_s3_settings)
+        )
+    AWS_STORAGE_BUCKET_NAME = SUPABASE_STORAGE_BUCKET
+    AWS_ACCESS_KEY_ID = SUPABASE_S3_ACCESS_KEY_ID
+    AWS_SECRET_ACCESS_KEY = SUPABASE_S3_SECRET_ACCESS_KEY
+    AWS_S3_ENDPOINT_URL = SUPABASE_S3_ENDPOINT_URL
+    AWS_S3_REGION_NAME = SUPABASE_S3_REGION
+    AWS_S3_ADDRESSING_STYLE = 'path'
+    AWS_QUERYSTRING_AUTH = True
+    AWS_QUERYSTRING_EXPIRE = 60 * 60 * 24 * 7
+    AWS_S3_SIGNATURE_VERSION = 's3v4'
+    AWS_S3_FILE_OVERWRITE = False
+    STORAGES['default'] = {'BACKEND': 'storages.backends.s3.S3Storage'}
+elif os.environ.get('BUCKETEER_BUCKET_NAME'):
     AWS_STORAGE_BUCKET_NAME = os.environ['BUCKETEER_BUCKET_NAME']
     AWS_ACCESS_KEY_ID = os.environ['BUCKETEER_AWS_ACCESS_KEY_ID']
     AWS_SECRET_ACCESS_KEY = os.environ['BUCKETEER_AWS_SECRET_ACCESS_KEY']

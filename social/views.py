@@ -6,6 +6,8 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from accounts.models import User
+from films.challenges import remind
+from realtime.signals import push_notification_read
 
 from .models import FriendRequest, Notification
 from .serializers import (
@@ -135,8 +137,9 @@ def cancel_request(request, request_id):
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
 def notifications(request):
+    remind(request.user)
     mine = Notification.objects.filter(recipient=request.user)
-    items = mine.select_related('actor', 'suggestion', 'take')[:NOTIFICATIONS_LIMIT]
+    items = mine.select_related('actor', 'suggestion', 'take', 'friend_request')[:NOTIFICATIONS_LIMIT]
     return Response({
         'unread_count': mine.filter(read=False).count(),
         'results': NotificationSerializer(items, many=True, context={'request': request}).data,
@@ -146,5 +149,17 @@ def notifications(request):
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
 def mark_notifications_read(request):
-    Notification.objects.filter(recipient=request.user, read=False).update(read=True)
+    if Notification.objects.filter(recipient=request.user, read=False).update(read=True):
+        push_notification_read(request.user.pk)
+    return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def mark_notification_read(request, notification_id):
+    """Marks one of your notifications read (opening it from the list)."""
+    updated = Notification.objects.filter(recipient=request.user, pk=notification_id).update(read=True)
+    if not updated:
+        return Response({'detail': 'Not found.', 'code': 'not_found'}, status=status.HTTP_404_NOT_FOUND)
+    push_notification_read(request.user.pk)
     return Response(status=status.HTTP_204_NO_CONTENT)

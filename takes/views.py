@@ -1,8 +1,13 @@
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers
-from rest_framework.decorators import api_view
+from rest_framework.decorators import api_view, permission_classes, throttle_classes
+from rest_framework.permissions import IsAuthenticated, IsAuthenticatedOrReadOnly
 from rest_framework.response import Response
+from rest_framework.throttling import UserRateThrottle
 
+from config.feed_pages import before_param
+from films import facts
+from films.subjects import subject_param
 from social.serializers import UserCardSerializer
 
 from . import reputation, services, translation
@@ -15,6 +20,7 @@ MAX_TAKE_LENGTH = 1500
 
 
 class TakeBodySerializer(serializers.Serializer):
+    title = serializers.CharField(max_length=120, required=False, allow_blank=True, default='', trim_whitespace=True)
     body = serializers.CharField(max_length=MAX_TAKE_LENGTH, trim_whitespace=True)
     tag = serializers.ChoiceField(choices=Tag.choices, default=Tag.REVIEW)
     skin = serializers.ChoiceField(choices=CardSkin.choices, default=CardSkin.NORMAL)
@@ -25,15 +31,30 @@ MAX_TOPIC_IMAGE_BYTES = 5 * 1024 * 1024
 TOPIC_IMAGE_TYPES = {'image/jpeg', 'image/png', 'image/webp'}
 
 
+# Just under what the storage takes in one file.
+MAX_TOPIC_VIDEO_BYTES = 50 * 1000 * 1000
+# By name and by first bytes: the name alone could hide anything.
+TOPIC_VIDEO_EXTENSIONS = ('.mp4', '.mov', '.m4v', '.webm')
+
+
+def _looks_like_video(file):
+    head = file.read(12)
+    file.seek(0)
+    return head[4:8] in (b'ftyp', b'moov', b'mdat', b'wide', b'free', b'skip') or head[:4] == b'\x1aE\xdf\xa3'
+
+
 MAX_POLL_OPTIONS = 4
 MIN_POLL_OPTIONS = 2
 
 
 class TopicSerializer(serializers.Serializer):
+    title = serializers.CharField(max_length=120, required=False, allow_blank=True, default='', trim_whitespace=True)
     body = serializers.CharField(max_length=280, trim_whitespace=True)
     tag = serializers.ChoiceField(choices=[Tag.QUESTION, Tag.DISCUSSION, Tag.HOT_TAKE, Tag.POLL, Tag.SCENE])
     film_id = serializers.CharField(max_length=20, required=False, allow_blank=True, default='')
+    person_id = serializers.CharField(max_length=20, required=False, allow_blank=True, default='')
     image = serializers.FileField(required=False, allow_null=True, default=None)
+    video = serializers.FileField(required=False, allow_null=True, default=None)
     options = serializers.ListField(
         child=serializers.CharField(max_length=80, trim_whitespace=True, allow_blank=True),
         max_length=MAX_POLL_OPTIONS,
@@ -54,8 +75,27 @@ class TopicSerializer(serializers.Serializer):
             raise serializers.ValidationError('Photos must be 5 MB or smaller.', code='image_too_large')
         return image
 
+    def validate_video(self, video):
+        if video is None:
+            return None
+        if not video.name.lower().endswith(TOPIC_VIDEO_EXTENSIONS) or not _looks_like_video(video):
+            raise serializers.ValidationError('Use an MP4, MOV or WebM video.', code='invalid_video')
+        if video.size > MAX_TOPIC_VIDEO_BYTES:
+            raise serializers.ValidationError('Videos must be 50 MB or smaller.', code='video_too_large')
+        return video
+
+    def validate_tag(self, tag):
+        # Older apps may still send hot takes.
+        return Tag.DISCUSSION if tag == Tag.HOT_TAKE else tag
+
     def validate(self, data):
         tag = data['tag']
+        if data.get('image') and data.get('video'):
+            raise serializers.ValidationError('Add a photo or a video, not both.', code='one_attachment')
+        if data['film_id'] and data['person_id']:
+            raise serializers.ValidationError(
+                'A topic is about a movie or a person, not both.', code='one_subject'
+            )
         if tag == Tag.POLL:
             options = [option for option in data['options'] if option]
             if not MIN_POLL_OPTIONS <= len(options) <= MAX_POLL_OPTIONS:
@@ -70,6 +110,7 @@ class TopicSerializer(serializers.Serializer):
             # Polls are about the question, not a film or a photo.
             data['film_id'] = data['film_id'] or ''
             data['image'] = None
+            data['video'] = None
             return data
 
         data['options'] = []
@@ -82,15 +123,29 @@ class TopicSerializer(serializers.Serializer):
 
         data['scene'] = ''
         data['timecode'] = ''
-        if not data['film_id'] and data.get('image') is None:
+        if not data['film_id'] and not data['person_id'] and data.get('image') is None \
+                and data.get('video') is None:
             raise serializers.ValidationError(
-                'Choose a movie or add a photo to your topic.', code='topic_needs_subject'
+                'Choose a movie or a person, or add a video or a photo to your topic.', code='topic_needs_subject'
             )
         return data
 
 
 class CommentBodySerializer(serializers.Serializer):
-    body = serializers.CharField(max_length=300, trim_whitespace=True)
+    body = serializers.CharField(
+        max_length=300, trim_whitespace=True, required=False, allow_blank=True, default=''
+    )
+    image = serializers.FileField(required=False, allow_null=True, default=None)
+
+    def validate_image(self, image):
+        if image is None:
+            return None
+        if image.content_type not in TOPIC_IMAGE_TYPES:
+            raise serializers.ValidationError('Use a JPEG, PNG or WebP photo.', code='invalid_image')
+        if image.size > MAX_TOPIC_IMAGE_BYTES:
+            raise serializers.ValidationError('Photos must be 5 MB or smaller.', code='image_too_large')
+        return image
+
     parent_id = serializers.IntegerField(required=False, allow_null=True, min_value=1)
     stance = serializers.ChoiceField(
         choices=CommentStance.choices,
@@ -99,17 +154,23 @@ class CommentBodySerializer(serializers.Serializer):
         default=None,
     )
 
+    def validate(self, data):
+        if not data.get('body') and data.get('image') is None:
+            raise serializers.ValidationError('Write something or add a photo.', code='empty_comment')
+        return data
+
 
 class VoteBodySerializer(serializers.Serializer):
     active = serializers.BooleanField()
 
 
 class TranslateBodySerializer(serializers.Serializer):
-    text = serializers.CharField(max_length=400, trim_whitespace=True)
+    text = serializers.CharField(max_length=MAX_TAKE_LENGTH, trim_whitespace=True)
     target_language = serializers.ChoiceField(choices=list(translation.LANGUAGE_NAMES))
 
 
 @api_view(['GET'])
+@permission_classes([IsAuthenticatedOrReadOnly])
 def film_summary(request, film_id):
     return Response(services.summary_payload(film_id, request.user))
 
@@ -139,6 +200,7 @@ def set_reaction(request, film_id):
 
 
 @api_view(['GET', 'POST'])
+@permission_classes([IsAuthenticatedOrReadOnly])
 def film_takes(request, film_id):
     if request.method == 'GET':
         return Response(services.takes_for_film(film_id, request.user))
@@ -151,6 +213,7 @@ def film_takes(request, film_id):
         serializer.validated_data['tag'],
         skin=serializer.validated_data['skin'],
         spoiler=serializer.validated_data['spoiler'],
+        title=serializer.validated_data['title'],
     )
     return Response(item, status=201)
 
@@ -175,8 +238,11 @@ def create_topic(request):
         request.user,
         data['body'],
         data['tag'],
+        title=data['title'],
         film_id=data['film_id'],
+        person_id=data['person_id'],
         image=data.get('image'),
+        video=data.get('video'),
         options=data['options'],
         scene=data['scene'],
         timecode=data['timecode'],
@@ -215,6 +281,7 @@ class ShareTakeSerializer(serializers.Serializer):
 
 
 @api_view(['GET', 'PATCH', 'DELETE'])
+@permission_classes([IsAuthenticatedOrReadOnly])
 def take_detail(request, take_id):
     take = get_object_or_404(Take.objects.select_related('author'), pk=take_id)
     if request.method == 'GET':
@@ -285,22 +352,61 @@ def vote_poll(request, take_id):
     return Response(item)
 
 
-@api_view(['GET'])
-def explore_takes(request):
-    return Response(services.explore_feed(request.user))
-
-
-@api_view(['GET'])
-def top_takes(request):
+def _tag_param(request):
     tag = request.query_params.get('tag') or None
     if tag is not None and tag not in Tag.values:
         raise TakeError(400, 'invalid_tag', 'Unknown take tag.')
-    return Response(services.top_takes(request.user, tag=tag))
+    return tag
 
 
 @api_view(['GET'])
+@permission_classes([IsAuthenticatedOrReadOnly])
+def explore_takes(request):
+    return Response(services.explore_feed(
+        request.user, before=before_param(request), tag=_tag_param(request),
+        subject=subject_param(request),
+    ))
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticatedOrReadOnly])
+def explore_choices(request):
+    """Countries and production companies the Explore feeds can be narrowed to."""
+    return Response(facts.choices(request.query_params.get('lang') or 'en'))
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticatedOrReadOnly])
+def top_takes(request):
+    return Response(services.top_takes(request.user, tag=_tag_param(request)))
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticatedOrReadOnly])
 def trending_topics(request):
     return Response(services.trending_topics(request.user))
+
+
+class SaveSerializer(serializers.Serializer):
+    active = serializers.BooleanField()
+
+
+@api_view(['PUT'])
+def set_saved(request, take_id):
+    """Save someone's take to come back to, or unsave it."""
+    take = get_object_or_404(Take.objects.select_related('author'), pk=take_id)
+    if take.author_id == request.user.id:
+        raise TakeError(400, 'own_take', 'You cannot save your own take.')
+    body = SaveSerializer(data=request.data)
+    body.is_valid(raise_exception=True)
+    services.set_saved(take, request.user, body.validated_data['active'])
+    return Response(services.take_item(take, request.user))
+
+
+@api_view(['GET'])
+def saved_takes(request):
+    """The takes you saved, most recently saved first."""
+    return Response(services.saved_takes(request.user))
 
 
 @api_view(['GET'])
@@ -383,6 +489,7 @@ def set_comment_vote(request, comment_id, kind):
 
 
 @api_view(['GET', 'POST'])
+@permission_classes([IsAuthenticatedOrReadOnly])
 def take_comments(request, take_id):
     take = get_object_or_404(Take.objects.select_related('author'), pk=take_id)
     if request.method == 'GET':
@@ -410,6 +517,7 @@ def take_comments(request, take_id):
         serializer.validated_data['body'],
         parent,
         stance=stance,
+        image=serializer.validated_data.get('image'),
     )
     return Response(item, status=201)
 
@@ -418,6 +526,44 @@ def take_comments(request, take_id):
 def leaderboard(request):
     period = request.query_params.get('period', 'week')
     return Response(reputation.leaderboard_payload(request.user, period, request))
+
+
+class TranslatePageThrottle(UserRateThrottle):
+    """Every text costs credit at OpenRouter. This is some fifty long pages."""
+
+    scope = 'translate_page'
+    rate = '120/hour'
+
+
+class TranslatePageSerializer(serializers.Serializer):
+    target_language = serializers.ChoiceField(choices=list(translation.LANGUAGE_NAMES))
+    keys = serializers.ListField(
+        child=serializers.CharField(max_length=40),
+        allow_empty=False, max_length=translation.MAX_PARTS,
+    )
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+@throttle_classes([TranslatePageThrottle])
+def translate_page(request, take_id):
+    """Translates parts of a take's page. Answers {"parts": {key: {text, source_language}}}."""
+    take = get_object_or_404(Take, pk=take_id)
+    serializer = TranslatePageSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    keys = serializer.validated_data['keys']
+    if not translation.available():
+        texts = translation.page_texts(take, keys)
+        if not texts:
+            return Response({'parts': {}})
+        # The edge Worker (edge/src/translate.ts) translates these when it gets this code.
+        return Response({
+            'code': 'translation_unavailable',
+            'detail': 'Translation is not available.',
+            'texts': texts,
+        }, status=503)
+    parts = translation.translate_page(take, keys, serializer.validated_data['target_language'])
+    return Response({'parts': parts})
 
 
 @api_view(['POST'])

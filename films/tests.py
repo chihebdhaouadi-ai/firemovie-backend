@@ -8,7 +8,9 @@ from rest_framework.authtoken.models import Token
 from rest_framework.test import APITestCase
 
 from accounts.models import User
-from films.models import Film, FilmEntry
+from films.models import Film, FilmEntry, Person
+from films.movie_source import MovieSourceUnavailable
+from films.photos import imdb_photos
 
 TOP5 = 'top5'
 WATCHED = 'watched'
@@ -383,6 +385,10 @@ class CatalogTests(ListApiTestCase):
     def setUp(self):
         super().setUp()
         cache.clear()
+        # Which films are complete has its own tests (test_complete.py).
+        everything = mock.patch('films.suggestions.complete_films', side_effect=lambda rows: (rows, True))
+        everything.start()
+        self.addCleanup(everything.stop)
 
     def search(self, query, routes, calls=None, **params):
         with mock.patch('films.movie_source.urlopen', side_effect=fake_upstream(routes, calls)):
@@ -626,10 +632,33 @@ class WatchProvidersTests(ListApiTestCase):
         self.assertEqual(len(titles), 1)
 
 
-class CatalogAuthTests(APITestCase):
-    def test_catalog_requires_authentication(self):
-        self.assertEqual(self.client.get('/api/films/search', {'q': 'joker'}).status_code, 401)
-        self.assertEqual(self.client.get('/api/films/tt0111161/').status_code, 401)
+class CatalogGuestTests(APITestCase):
+    PAGE = {'page': 1, 'total_pages': 1, 'total_results': 1, 'results': [{'film_id': 'tt1', 'title': 'Joker'}]}
+
+    def setUp(self):
+        cache.clear()
+        # Which films are complete has its own tests (test_complete.py).
+        everything = mock.patch('films.suggestions.complete_films', side_effect=lambda rows: (rows, True))
+        everything.start()
+        self.addCleanup(everything.stop)
+
+    def test_guests_can_search_and_open_a_film(self):
+        with mock.patch('films.catalog_views.search_movies', return_value=self.PAGE):
+            found = self.client.get('/api/films/search', {'q': 'joker'})
+        self.assertEqual(found.status_code, 200)
+        self.assertEqual(found.json()['results'][0]['in_lists'], [])
+        with mock.patch('films.catalog_views.film_detail', return_value={'film_id': 'tt1'}):
+            detail = self.client.get('/api/films/tt1/')
+        self.assertEqual((detail.status_code, detail.json()['in_lists']), (200, []))
+
+    def test_guests_have_a_limit_and_members_do_not(self):
+        with mock.patch('films.catalog_views.search_movies', return_value=self.PAGE), \
+                mock.patch('config.guests.GuestFilmThrottle.get_rate', return_value='2/min'):
+            codes = [self.client.get('/api/films/search', {'q': 'joker'}).status_code for _ in range(3)]
+            self.assertEqual(codes, [200, 200, 429])
+            self.client.force_authenticate(User.objects.create_user(username='vip', email='v@example.com', password='x'))
+            codes = [self.client.get('/api/films/search', {'q': 'joker'}).status_code for _ in range(3)]
+        self.assertEqual(codes, [200, 200, 200])
 
 
 @override_settings(OMDB_API_KEY='test-key', RAPIDAPI_KEY='test-key')
@@ -780,9 +809,9 @@ class PopularThisWeekTests(APITestCase):
 
         self.assertEqual(body, [])
 
-    def test_requires_login(self):
+    def test_guests_can_read_it(self):
         self.client.force_authenticate(None)
-        self.assertEqual(self.client.get(self.url).status_code, 401)
+        self.assertEqual(self.client.get(self.url).status_code, 200)
 
 
 WATCHMODE_TITLES = {
@@ -909,10 +938,11 @@ class BrowseTests(ListApiTestCase):
             response = self.client.get('/api/films/browse/')
         self.assertEqual(response.status_code, 503)
 
-    def test_browse_requires_authentication(self):
+    def test_guests_are_let_in(self):
         self.client.logout()
-        self.assertEqual(self.client.get('/api/films/browse/').status_code, 401)
-        self.assertEqual(self.client.get('/api/films/providers/').status_code, 401)
+        with override_settings(WATCHMODE_API_KEY=''):
+            # Past the account check; only the outside service is missing.
+            self.assertEqual(self.client.get('/api/films/browse/').status_code, 503)
 
 
 WATCHMODE_DETAILS = {
@@ -1047,3 +1077,181 @@ class TrailerTests(ListApiTestCase):
             self.assertEqual(youtube_id(url), 'tc-TXxekXWo')
         for url in (None, 'https://vimeo.com/123', 'https://www.youtube.com/watch?v=bad'):
             self.assertIsNone(youtube_id(url))
+
+
+@override_settings(OMDB_API_KEY='', RAPIDAPI_KEY='', IMDB232_RAPIDAPI_KEY='')
+class SuggestTests(APITestCase):
+    """Suggestions while typing: one Watchmode call for films and people."""
+
+    ROWS = {'results': [
+        {'name': 'Christopher Nolan', 'type': 'Director', 'result_type': 'person', 'year': None,
+         'imdb_id': 'nm0634240', 'image_url': 'https://image.tmdb.org/t/p/w185/nolan.jpg'},
+        {'name': 'No Id', 'type': '', 'result_type': 'person', 'imdb_id': None, 'image_url': None},
+        {'name': 'A series', 'type': 'tv_series', 'result_type': 'title', 'imdb_id': 'tt0000009'},
+        {'name': 'Inception', 'type': 'movie', 'result_type': 'title', 'year': 2010,
+         'imdb_id': 'tt1375666', 'image_url': 'https://image.tmdb.org/t/p/w185/inception.jpg'},
+    ]}
+
+    def setUp(self):
+        cache.clear()
+        # Which films are complete has its own tests (test_complete.py).
+        everything = mock.patch('films.suggestions.complete_films', side_effect=lambda rows: (rows, True))
+        everything.start()
+        self.addCleanup(everything.stop)
+        nothing_more = mock.patch('films.suggestions.search_movies', return_value={'results': []})
+        nothing_more.start()
+        self.addCleanup(nothing_more.stop)
+        self.client.force_authenticate(User.objects.create_user(username='typer', password='pw-12345'))
+
+    def test_pictures_from_imdb_come_first(self):
+        Film.objects.create(imdb_id='tt1375666', title='Inception', poster_url='https://m.media-amazon.com/i.jpg')
+        with mock.patch('films.suggestions._watchmode_get', return_value=self.ROWS), \
+                mock.patch('films.suggestions.imdb_photos', return_value={
+                    'nm0634240': 'https://m.media-amazon.com/n.jpg',
+                }) as ask:
+            person, film = self.suggest(q='nolan').json()['results']
+            self.suggest(q='christopher n')
+        # Asked once per person, not once per search.
+        ask.assert_called_once_with('nolan')
+        self.assertEqual(person['photo_url'], 'https://m.media-amazon.com/n.jpg')
+        self.assertEqual(film['film_id'], 'tt1375666')
+        self.assertEqual(Person.objects.get().photo_url, 'https://m.media-amazon.com/n.jpg')
+
+    def test_without_an_imdb_photo_tmdbs_comes_through_our_server(self):
+        rows = {'results': [{**self.ROWS['results'][0], 'image_url': 'https://image.tmdb.org/t/p/w185/AbCdEf12345.jpg'}]}
+        for answer in ({}, None):
+            cache.clear()
+            with mock.patch('films.suggestions._watchmode_get', return_value=rows), \
+                    mock.patch('films.suggestions.imdb_photos', return_value=answer):
+                person = self.suggest(q='nolan').json()['results'][0]
+            self.assertEqual(person['photo_url'], '/api/films/people/photo/AbCdEf12345.jpg')
+            Person.objects.all().delete()
+
+    def test_the_second_service_stands_in_for_the_first(self):
+        found = {'d': [
+            {'id': 'nm1', 'i': {'imageUrl': 'https://m.media-amazon.com/a@._V1_.jpg'}},
+            {'id': 'nm2'}, {'id': 'tt1', 'i': {'imageUrl': 'https://m.media-amazon.com/b.jpg'}},
+        ]}
+        with mock.patch('films.photos._from_movie_database', side_effect=MovieSourceUnavailable()), \
+                mock.patch('films.photos._from_imdb232', return_value=found):
+            self.assertEqual(
+                imdb_photos('x'), {'nm1': 'https://m.media-amazon.com/a@._V1_QL75_UX380_.jpg'},
+            )
+
+    def test_the_photo_address_serves_pictures_only(self):
+        url = '/api/films/people/photo/AbCdEf12345.jpg'
+        answer = mock.MagicMock()
+        answer.__enter__.return_value = answer
+        answer.headers = {'Content-Type': 'image/jpeg'}
+        answer.read.return_value = b'photo'
+        self.client.force_authenticate(None)
+        with mock.patch('films.photos.urlopen', return_value=answer) as asked:
+            response = self.client.get(url)
+            self.assertEqual((response.status_code, response.content), (200, b'photo'))
+            self.assertIn('max-age', response['Cache-Control'])
+            self.assertEqual(asked.call_args.args[0].full_url, 'https://image.tmdb.org/t/p/h632/AbCdEf12345.jpg')
+            answer.headers = {'Content-Type': 'text/html'}
+            self.assertEqual(self.client.get(url).status_code, 404)
+        with mock.patch('films.photos.urlopen', side_effect=URLError('down')):
+            self.assertEqual(self.client.get(url).status_code, 404)
+
+    def suggest(self, **params):
+        return self.client.get('/api/films/suggest', params)
+
+    def test_films_and_people_in_one_call_kept_for_later(self):
+        with mock.patch('films.suggestions._watchmode_get', return_value=self.ROWS) as call:
+            rows = self.suggest(q='Nolan ').json()['results']
+            again = self.suggest(q='nolan', type='person').json()['results']
+        self.assertEqual(call.call_count, 1)
+        self.assertEqual([row['type'] for row in rows], ['person', 'film'])
+        self.assertEqual(rows[0]['person_id'], 'nm0634240')
+        self.assertEqual(rows[0]['job'], 'Director')
+        self.assertEqual(rows[1]['film_id'], 'tt1375666')
+        self.assertEqual(rows[1]['year'], 2010)
+        self.assertEqual([row['name'] for row in again], ['Christopher Nolan'])
+        self.assertEqual(Person.objects.get().name, 'Christopher Nolan')
+
+    def test_too_short(self):
+        self.assertEqual(self.suggest(q='n').json()['code'], 'query_too_short')
+
+    def test_without_watchmode_it_uses_what_is_stored_and_omdb(self):
+        Film.objects.create(imdb_id='tt1375666', title='Inception', year=2010)
+        Person.objects.create(imdb_id='nm0000001', name='Vince Incepman')
+        found = {'page': 1, 'total_pages': 1, 'total_results': 1, 'results': [
+            {'film_id': 'tt0000002', 'title': 'Incepted', 'year': 2000, 'poster_url': None},
+        ]}
+        with mock.patch('films.suggestions._watchmode_get', side_effect=MovieSourceUnavailable()), \
+                mock.patch('films.suggestions.search_movies', return_value=found) as omdb:
+            rows = self.suggest(q='incep').json()['results']
+        omdb.assert_called_once_with('incep*', 1)
+        self.assertEqual(
+            [row.get('title') or row['name'] for row in rows],
+            ['Incepted', 'Inception', 'Vince Incepman'],
+        )
+
+    def test_search_starts_with_the_suggested_films_without_repeats(self):
+        page = {'page': 1, 'total_pages': 2, 'total_results': 11, 'results': [
+            {'film_id': 'tt0000002', 'title': 'Other', 'year': 2000, 'poster_url': None},
+            {'film_id': 'tt1375666', 'title': 'Inception', 'year': 2010, 'poster_url': None},
+        ]}
+        with mock.patch('films.suggestions._watchmode_get', return_value=self.ROWS), \
+                mock.patch('films.catalog_views.search_movies', return_value=page):
+            first = self.client.get('/api/films/search', {'q': 'incep'}).json()
+            second = self.client.get('/api/films/search', {'q': 'incep', 'page': 2}).json()
+        self.assertEqual([row['film_id'] for row in first['results']], ['tt1375666', 'tt0000002'])
+        self.assertEqual([row['film_id'] for row in second['results']], ['tt0000002'])
+
+    def test_search_survives_omdb_refusing_a_short_word(self):
+        with mock.patch('films.suggestions._watchmode_get', return_value=self.ROWS), \
+                mock.patch('films.catalog_views.search_movies', side_effect=MovieSourceUnavailable()):
+            found = self.client.get('/api/films/search', {'q': 'in'})
+        self.assertEqual(found.status_code, 200)
+        self.assertEqual(found.json()['results'][0]['title'], 'Inception')
+
+
+class PopularWithFriendsTests(APITestCase):
+    url = '/api/films/popular/friends/'
+
+    def setUp(self):
+        from django.contrib.auth import get_user_model
+        from social.models import FriendRequest
+        from .models import Film, FilmEntry
+
+        self.entries = FilmEntry.objects
+        make = get_user_model().objects.create_user
+        self.me, self.ana, self.ben, self.stranger, self.asked = (
+            make(username=name, password='pw-123456')
+            for name in ('me', 'ana', 'ben', 'stranger', 'asked')
+        )
+        FriendRequest.objects.create(sender=self.me, receiver=self.ana, status='accepted')
+        FriendRequest.objects.create(sender=self.ben, receiver=self.me, status='accepted')
+        FriendRequest.objects.create(sender=self.me, receiver=self.asked)
+        for number, title in enumerate(('Shared', 'Single', 'Elsewhere'), start=1):
+            Film.objects.create(imdb_id=f'tt000000{number}', title=title, year=2000, poster_url='p')
+
+    def add(self, user, film_id, list_type='watched'):
+        self.entries.create(
+            user=user, film_id=film_id, list_type=list_type,
+            slot_index=1 if list_type == 'top_5' else None,
+        )
+
+    def test_counts_each_friend_once_and_nobody_else(self):
+        self.add(self.ana, 'tt0000002')
+        self.add(self.ana, 'tt0000001')
+        # Both lists of one friend are still one friend.
+        self.add(self.ana, 'tt0000001', 'top_5')
+        self.add(self.ben, 'tt0000001', 'watchlist')
+        for other in (self.stranger, self.asked, self.me):
+            self.add(other, 'tt0000003')
+        self.client.force_authenticate(self.me)
+        self.assertEqual(
+            [(row['title'], row['friends']) for row in self.client.get(self.url).json()],
+            [('Shared', 2), ('Single', 1)],
+        )
+
+    def test_is_empty_without_friends_and_closed_to_guests(self):
+        self.add(self.ana, 'tt0000001')
+        self.client.force_authenticate(self.stranger)
+        self.assertEqual(self.client.get(self.url).json(), [])
+        self.client.force_authenticate(None)
+        self.assertEqual(self.client.get(self.url).status_code, 401)

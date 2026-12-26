@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>FilmSage: early access, come talk films</title>
-  <meta name="description" content="FilmSage is out in early access. Build your Top 5, keep your watched list and watchlist, and recommend films to cinema lovers.">
+  <title>BFilm: early access, come talk films</title>
+  <meta name="description" content="BFilm is out in early access. Build your Top 5, keep your watched list and watchlist, and recommend films to cinema lovers.">
   <meta name="theme-color" content="#151515">
   <meta name="color-scheme" content="dark">
   <link rel="icon" href="{% static 'landing/assets/favicon.png' %}" type="image/png" sizes="256x256">
@@ -13,8 +13,8 @@
   <link rel="stylesheet" href="{% static 'landing/styles.css' %}">
 
   <meta property="og:type" content="website">
-  <meta property="og:site_name" content="FilmSage">
-  <meta property="og:title" content="FilmSage: early access, come talk films">
+  <meta property="og:site_name" content="BFilm">
+  <meta property="og:title" content="BFilm: early access, come talk films">
   <meta property="og:description" content="Build your Top 5, keep your lists and recommend films to cinema lovers.">
   <meta property="og:image" content="{% static 'landing/assets/og-image.jpg' %}">
   <meta property="og:image:width" content="1200">
@@ -26,15 +26,15 @@
 
   <div class="intro" id="intro" role="region" aria-label="Introduction" hidden>
     <p class="intro__kicker">Early access is open</p>
-    <p class="intro__title">FilmSage</p>
+    <p class="intro__title">BFilm</p>
     <button type="button" class="intro__skip" id="intro-skip">Skip intro</button>
   </div>
 
   <div class="page" id="page">
     <header class="site-header">
       <div class="container site-header__inner">
-        <a class="brand" href="#top" aria-label="FilmSage, back to top">
-          <img src="{% static 'landing/assets/logo.webp' %}" alt="FilmSage" width="240" height="55">
+        <a class="brand" href="#top" aria-label="BFilm, back to top">
+          <img src="{% static 'landing/assets/logo.webp' %}" alt="BFilm" width="240" height="55">
         </a>
         <nav class="site-nav" id="site-nav" aria-label="Main">
           <a href="#lists">Features</a>
@@ -56,7 +56,7 @@
       <section class="hero" id="top" aria-labelledby="hero-title" data-reveal>
         <div class="container hero__grid">
           <div class="hero__copy">
-            <p class="eyebrow" data-hero="1">FilmSage is out in early access</p>
+            <p class="eyebrow" data-hero="1">BFilm is out in early access</p>
             <h1 id="hero-title" data-hero="2">Track every film you love, and <span class="accent-text">talk about it with people who care.</span></h1>
             <p class="lead" data-hero="3">Build your Top 5, keep your watched list and watchlist, and recommend films to cinema lovers like you.</p>
             <div class="hero__actions" data-hero="3">
@@ -75,7 +75,7 @@
 
       <section class="benefits" aria-labelledby="benefits-title" data-reveal>
         <div class="container">
-          <h2 class="sr-only" id="benefits-title">Why FilmSage</h2>
+          <h2 class="sr-only" id="benefits-title">Why BFilm</h2>
           <ul class="benefit-grid" data-stagger>
             <li class="benefit">
               <h3>Your five favourites, in order</h3>
@@ -192,7 +192,7 @@
         <div class="container community__inner">
           <p class="eyebrow">Early access</p>
           <h2 id="community-title">Come talk films with us.</h2>
-          <p class="lead">FilmSage is new, and the first members shape what it becomes. Join early, recommend the films you love, and tell us what to build next.</p>
+          <p class="lead">BFilm is new, and the first members shape what it becomes. Join early, recommend the films you love, and tell us what to build next.</p>
           <div class="hero__actions">
             <a class="btn btn--primary" href="{% url 'landing:join' %}">Join early access</a>
           </div>
@@ -227,11 +227,11 @@
           <h2 id="faq-title">Questions</h2>
           <details class="faq__item">
             <summary>What is early access?</summary>
-            <p>FilmSage is open to early members now. The core features work today, and we are improving them with feedback from the people who use it first.</p>
+            <p>BFilm is open to early members now. The core features work today, and we are improving them with feedback from the people who use it first.</p>
           </details>
           <details class="faq__item">
             <summary>How do I join?</summary>
-            <p>Press Join early access. You are taken straight to the FilmSage app in your browser.</p>
+            <p>Press Join early access. You are taken straight to the BFilm app in your browser.</p>
           </details>
           <details class="faq__item">
             <summary>Do I need an account?</summary>
@@ -252,7 +252,7 @@
         <div class="container">
           <div class="final__panel final__inner">
             <h2 id="final-title">Start your film list today.</h2>
-            <p>Join FilmSage early access and build the list that is yours.</p>
+            <p>Join BFilm early access and build the list that is yours.</p>
             <div class="hero__actions">
               <a class="btn btn--primary" href="{% url 'landing:join' %}">Join early access</a>
             </div>
@@ -264,10 +264,10 @@
     <footer class="site-footer">
       <div class="container site-footer__inner">
         <div class="site-footer__brand">
-          <img src="{% static 'landing/assets/logo.webp' %}" alt="FilmSage" width="180" height="41" loading="lazy">
-          <p>FilmSage, in early access.</p>
+          <img src="{% static 'landing/assets/logo.webp' %}" alt="BFilm" width="180" height="41" loading="lazy">
+          <p>BFilm, in early access.</p>
         </div>
-        <p class="site-footer__copy">© 2026 FilmSage. All rights reserved.</p>
+        <p class="site-footer__copy">© 2026 BFilm. All rights reserved.</p>
       </div>
     </footer>
 

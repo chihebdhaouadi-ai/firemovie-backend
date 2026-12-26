@@ -11,6 +11,7 @@ from urllib.parse import urlencode
 from django.conf import settings
 from django.core.cache import cache
 
+from .kept import kept
 from .models import Film
 from .movie_source import (
     IMDB_ID_PATTERN,
@@ -26,7 +27,15 @@ WATCHMODE_URL = 'https://api.watchmode.com/v1'
 PAGE_SIZE = 20
 SERVICES_LIMIT = 30
 POSTER_CACHE_SECONDS = 60 * 60 * 24 * 30
-SERVICES_CACHE_SECONDS = 60 * 60 * 24
+DAY = 60 * 60 * 24
+# The allowance is small and counted by the month, so what hardly changes is
+# asked about once a month, and the popular lists once a day.
+LISTS_KEPT_SECONDS = DAY
+SERVICES_KEPT_SECONDS = DAY * 30
+EXTRAS_KEPT_SECONDS = DAY * 30
+# A film nobody streams yet is often a new one.
+UNSTREAMED_KEPT_SECONDS = DAY * 7
+PERSON_KEPT_SECONDS = DAY * 365
 # Watchmode genres that only apply to TV or adult titles; left out of film browsing.
 NON_FILM_GENRE_IDS = {21, 22, 23, 25, 26, 28, 30, 34, 35, 36, 37, 38, 39, 40, 41}
 LOOKUP_WORKERS = 8
@@ -120,110 +129,107 @@ def discover_movies(page, year=None, provider_id=None, genre_id=None, language=N
         params.setdefault('regions', _region())
 
     key = _cache_key('watchmode-titles', urlencode(sorted(params.items())))
-    cached = cache.get(key)
-    if cached is not None:
-        return cached
 
-    data = _watchmode_get('/list-titles/', params)
-    rows = data.get('titles') if isinstance(data, dict) else None
-    if not isinstance(rows, list):
-        raise MovieSourceUnavailable()
-    try:
-        total_pages = max(1, int(data.get('total_pages') or 1))
-        total_results = max(0, int(data.get('total_results') or 0))
-    except (TypeError, ValueError):
-        raise MovieSourceUnavailable()
-    payload = {
-        'page': page,
-        'total_pages': total_pages,
-        'total_results': total_results,
-        'results': _summaries(rows),
-    }
-    cache.set(key, payload, settings.RAPIDAPI_CACHE_SECONDS)
-    return payload
+    def ask():
+        data = _watchmode_get('/list-titles/', params)
+        rows = data.get('titles') if isinstance(data, dict) else None
+        if not isinstance(rows, list):
+            raise MovieSourceUnavailable()
+        try:
+            total_pages = max(1, int(data.get('total_pages') or 1))
+            total_results = max(0, int(data.get('total_results') or 0))
+        except (TypeError, ValueError):
+            raise MovieSourceUnavailable()
+        payload = {
+            'page': page,
+            'total_pages': total_pages,
+            'total_results': total_results,
+            'results': _summaries(rows),
+        }
+        return payload
+
+    return kept(key, LISTS_KEPT_SECONDS, ask)
 
 
 def streaming_providers():
     """Subscription streaming services in the configured country."""
     region = _region()
     key = f'watchmode:services:{region}'
-    cached = cache.get(key)
-    if cached is not None:
-        return cached
 
-    rows = _watchmode_get('/sources/', {'regions': region, 'types': 'sub'})
-    if not isinstance(rows, list):
-        raise MovieSourceUnavailable()
-    payload = []
-    seen = set()
-    for row in rows:
-        if not isinstance(row, dict) or not isinstance(row.get('id'), int):
-            continue
-        name = row.get('name')
-        if not name or name in seen:
-            continue
-        seen.add(name)
-        logo = row.get('logo_100px')
-        payload.append({
-            'id': row['id'],
-            'name': name,
-            'logo_url': logo if isinstance(logo, str) and logo.startswith('https://') else None,
-        })
-        if len(payload) == SERVICES_LIMIT:
-            break
-    cache.set(key, payload, SERVICES_CACHE_SECONDS)
-    return payload
+    def ask():
+        rows = _watchmode_get('/sources/', {'regions': region, 'types': 'sub'})
+        if not isinstance(rows, list):
+            raise MovieSourceUnavailable()
+        payload = []
+        seen = set()
+        for row in rows:
+            if not isinstance(row, dict) or not isinstance(row.get('id'), int):
+                continue
+            name = row.get('name')
+            if not name or name in seen:
+                continue
+            seen.add(name)
+            logo = row.get('logo_100px')
+            payload.append({
+                'id': row['id'],
+                'name': name,
+                'logo_url': logo if isinstance(logo, str) and logo.startswith('https://') else None,
+            })
+            if len(payload) == SERVICES_LIMIT:
+                break
+        return payload
+
+    return kept(key, SERVICES_KEPT_SECONDS, ask)
 
 
 def film_genres():
     """Watchmode genres that apply to films, alphabetical."""
     key = 'watchmode:genres'
-    cached = cache.get(key)
-    if cached is not None:
-        return cached
-    rows = _watchmode_get('/genres/', {})
-    if not isinstance(rows, list):
-        raise MovieSourceUnavailable()
-    payload = sorted(
-        (
-            {'id': row['id'], 'name': row['name']}
-            for row in rows
-            if isinstance(row, dict) and isinstance(row.get('id'), int)
-            and row.get('name') and row['id'] not in NON_FILM_GENRE_IDS
-        ),
-        key=lambda row: row['name'],
-    )
-    cache.set(key, payload, SERVICES_CACHE_SECONDS)
-    return payload
+
+    def ask():
+        rows = _watchmode_get('/genres/', {})
+        if not isinstance(rows, list):
+            raise MovieSourceUnavailable()
+        payload = sorted(
+            (
+                {'id': row['id'], 'name': row['name']}
+                for row in rows
+                if isinstance(row, dict) and isinstance(row.get('id'), int)
+                and row.get('name') and row['id'] not in NON_FILM_GENRE_IDS
+            ),
+            key=lambda row: row['name'],
+        )
+        return payload
+
+    return kept(key, SERVICES_KEPT_SECONDS, ask)
 
 
 def streaming_countries():
     """Countries the Watchmode plan can filter by (where a film is streaming)."""
     key = 'watchmode:countries'
-    cached = cache.get(key)
-    if cached is not None:
-        return cached
-    rows = _watchmode_get('/regions/', {})
-    if not isinstance(rows, list):
-        raise MovieSourceUnavailable()
-    payload = []
-    for row in rows:
-        if not isinstance(row, dict) or not row.get('plan_enabled'):
-            continue
-        code = row.get('country')
-        if not isinstance(code, str) or len(code) != 2 or not row.get('name'):
-            continue
-        flag = row.get('flag')
-        payload.append({
-            'code': code.upper(),
-            'name': row['name'],
-            'flag_url': flag if isinstance(flag, str) and flag.startswith('https://') else None,
-        })
-    cache.set(key, payload, SERVICES_CACHE_SECONDS)
-    return payload
+
+    def ask():
+        rows = _watchmode_get('/regions/', {})
+        if not isinstance(rows, list):
+            raise MovieSourceUnavailable()
+        payload = []
+        for row in rows:
+            if not isinstance(row, dict) or not row.get('plan_enabled'):
+                continue
+            code = row.get('country')
+            if not isinstance(code, str) or len(code) != 2 or not row.get('name'):
+                continue
+            flag = row.get('flag')
+            payload.append({
+                'code': code.upper(),
+                'name': row['name'],
+                'flag_url': flag if isinstance(flag, str) and flag.startswith('https://') else None,
+            })
+        return payload
+
+    return kept(key, SERVICES_KEPT_SECONDS, ask)
 
 
-EXTRAS_CACHE_SECONDS = 60 * 60 * 24 * 3
 CAST_LIMIT = 20
 CREW_LIMIT = 12
 # Crew roles worth showing on a film page, most important first.
@@ -236,22 +242,23 @@ SOURCE_TYPES = ('sub', 'free', 'tve', 'rent', 'buy')
 
 
 def _source_logos():
-    """Logo per Watchmode source id, for every source type in the configured country."""
+    """Logo per Watchmode source id as text, for every source type in the configured country."""
     region = _region()
     key = f'watchmode:source-logos:{region}'
-    cached = cache.get(key)
-    if cached is not None:
-        return cached
-    rows = _watchmode_get('/sources/', {'regions': region})
-    logos = {}
-    if isinstance(rows, list):
+
+    def ask():
+        rows = _watchmode_get('/sources/', {'regions': region})
+        if not isinstance(rows, list):
+            raise MovieSourceUnavailable()
+        logos = {}
         for row in rows:
             if isinstance(row, dict) and isinstance(row.get('id'), int):
                 logo = row.get('logo_100px')
                 if isinstance(logo, str) and logo.startswith('https://'):
-                    logos[row['id']] = logo
-    cache.set(key, logos, SERVICES_CACHE_SECONDS)
-    return logos
+                    logos[str(row['id'])] = logo
+        return logos
+
+    return kept(key, SERVICES_KEPT_SECONDS, ask)
 
 
 def _cast(people):
@@ -296,19 +303,19 @@ def _person_id(person):
 
 def person_imdb_id(person_id):
     """IMDb name id (nm...) for a Watchmode person id. One Watchmode credit when
-    not cached; cached for 30 days."""
-    key = f'watchmode:person-imdb:{person_id}'
-    cached = cache.get(key)
-    if cached is not None:
-        return cached or None
-    data = _watchmode_get(f'/person/{person_id}/', {})
-    imdb_id = data.get('imdb_id') if isinstance(data, dict) else None
-    imdb_id = imdb_id if isinstance(imdb_id, str) and imdb_id.startswith('nm') else ''
-    cache.set(key, imdb_id, 60 * 60 * 24 * 30)
-    return imdb_id or None
+    not kept yet; it never changes, so it is kept for a year."""
+    def ask():
+        data = _watchmode_get(f'/person/{person_id}/', {})
+        imdb_id = data.get('imdb_id') if isinstance(data, dict) else None
+        return imdb_id if isinstance(imdb_id, str) and imdb_id.startswith('nm') else ''
+
+    return kept(f'watchmode:person-imdb:{person_id}', PERSON_KEPT_SECONDS, ask) or None
 
 
 def _sources(rows):
+    if not rows:
+        # Nothing to put a logo on, so nothing to ask.
+        return []
     try:
         logos = _source_logos()
     except (MovieSourceNotConfigured, MovieSourceUnavailable):
@@ -327,7 +334,7 @@ def _sources(rows):
             'name': name,
             'type': kind,
             'url': url,
-            'logo_url': logos.get(row.get('source_id')),
+            'logo_url': logos.get(str(row.get('source_id'))),
             'price': price if isinstance(price, (int, float)) else None,
         })
     sources.sort(key=lambda s: SOURCE_TYPES.index(s['type']))
@@ -336,26 +343,30 @@ def _sources(rows):
 
 def title_extras(film_id):
     """Trailer, main cast, key crew and where to watch (configured country) for one
-    film. Costs 4 Watchmode credits when not cached, so it is cached for days."""
+    film. Costs 4 Watchmode credits, so the answer is kept for a month."""
     key = f'watchmode:extras:v2:{_region()}:{film_id}'
-    cached = cache.get(key)
-    if cached is not None:
-        return cached
-    data = _watchmode_get(
-        f'/title/{film_id}/details/',
-        {'append_to_response': 'sources,cast-crew', 'regions': _region()},
+
+    def ask():
+        data = _watchmode_get(
+            f'/title/{film_id}/details/',
+            {'append_to_response': 'sources,cast-crew', 'regions': _region()},
+        )
+        if not isinstance(data, dict):
+            raise MovieSourceUnavailable()
+        people = [p for p in (data.get('cast') or data.get('cast_crew') or []) if isinstance(p, dict)]
+        trailer = data.get('trailer')
+        backdrop = data.get('backdrop')
+        payload = {
+            'backdrop_url': backdrop if isinstance(backdrop, str) and backdrop.startswith('https://') else None,
+            'trailer_url': trailer if isinstance(trailer, str) and trailer.startswith('https://') else None,
+            'cast': _cast(people),
+            'crew': _crew(people),
+            'sources': _sources(data.get('sources') or []),
+        }
+        return payload
+
+    return kept(
+        key,
+        lambda extras: EXTRAS_KEPT_SECONDS if extras['sources'] else UNSTREAMED_KEPT_SECONDS,
+        ask,
     )
-    if not isinstance(data, dict):
-        raise MovieSourceUnavailable()
-    people = [p for p in (data.get('cast') or data.get('cast_crew') or []) if isinstance(p, dict)]
-    trailer = data.get('trailer')
-    backdrop = data.get('backdrop')
-    payload = {
-        'backdrop_url': backdrop if isinstance(backdrop, str) and backdrop.startswith('https://') else None,
-        'trailer_url': trailer if isinstance(trailer, str) and trailer.startswith('https://') else None,
-        'cast': _cast(people),
-        'crew': _crew(people),
-        'sources': _sources(data.get('sources') or []),
-    }
-    cache.set(key, payload, EXTRAS_CACHE_SECONDS)
-    return payload

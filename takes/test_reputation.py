@@ -281,7 +281,7 @@ class ProgressTests(TestCase):
 
         self.assertEqual(frames[0], {'key': 'bronze', 'current': 0, 'target': 0, 'unlocked': True})
         self.assertEqual([frame['key'] for frame in frames],
-                         ['bronze', 'explorer', 'debater', 'gold', 'legend'])
+                         ['bronze', 'explorer', 'debater', 'gold', 'legend', 'gotham', 'wizarding', 'tribute'])
 
     def test_top_critic_badge_follows_the_weekly_top_three(self):
         take = review(self.user, FILM)

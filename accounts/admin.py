@@ -27,6 +27,9 @@ FRAME_LABELS = {
     'debater': 'Debater (debater achievement)',
     'gold': 'Top critic (top critic badge)',
     'legend': 'Legend (local cinema achievement)',
+    'gotham': 'Gotham (Batman watch challenge)',
+    'wizarding': 'Wizarding (Harry Potter watch challenge)',
+    'tribute': 'Tribute (Hunger Games watch challenge)',
 }
 
 

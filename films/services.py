@@ -40,6 +40,8 @@ def counts_for(user):
 
 def lists_containing(user, film_ids):
     memberships = {film_id: [] for film_id in film_ids}
+    if not user.is_authenticated:
+        return memberships
     rows = FilmEntry.objects.filter(user=user, film_id__in=film_ids)
     for row in rows:
         memberships[row.film_id].append(row.list_type)

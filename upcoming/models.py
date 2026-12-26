@@ -26,3 +26,21 @@ class UpcomingFilm(models.Model):
 
     def __str__(self):
         return f'{self.title} ({self.release_date})'
+
+
+class ComingFilm(models.Model):
+    """A film Watchmode says is not out yet, kept so the list is there at once
+    after a restart. Refreshed by `upcoming.coming`; staff do not edit it."""
+
+    film_id = models.CharField(max_length=20, unique=True)
+    title = models.CharField(max_length=300)
+    poster_url = models.CharField(max_length=500)
+    release_date = models.DateField()
+    # When the whole list was last read; the same on every row.
+    checked_at = models.DateTimeField()
+
+    class Meta:
+        ordering = ['release_date', 'id']
+
+    def __str__(self):
+        return f'{self.title} ({self.release_date})'

@@ -43,6 +43,7 @@ class PublicProfileTests(APITestCase):
 
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         progress = response.data.pop('progress')
+        self.assertIsNotNone(response.data.pop('date_joined'))
         self.assertEqual(response.data, {
             'id': self.target.id,
             'username': 'target',
@@ -74,6 +75,14 @@ class PublicProfileTests(APITestCase):
 
 
 class RegisterTokenTests(APITestCase):
+    def test_a_username_cannot_be_an_email_address(self):
+        response = self.client.post('/api/account/register', {
+            'username': 'dana@example.com', 'email': 'dana@example.com', 'password': 'pw-12345',
+        })
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('username', response.data['message'])
+        self.assertFalse(User.objects.filter(email='dana@example.com').exists())
+
     def test_register_returns_a_token_that_authenticates(self):
         response = self.client.post('/api/account/register', {
             'username': 'newbie',
@@ -86,6 +95,29 @@ class RegisterTokenTests(APITestCase):
         profile = self.client.get('/api/account/profile')
         self.assertEqual(profile.status_code, status.HTTP_200_OK)
         self.assertEqual(profile.data['username'], 'newbie')
+
+
+class EmailCaseTests(APITestCase):
+    def setUp(self):
+        self.user = User.objects.create_user('capitals', 'Old.Account@gmail.com', 'pw-12345')
+
+    def login(self, email, password='pw-12345'):
+        return self.client.post('/api/account/login', {'email': email, 'password': password})
+
+    def test_capitals_in_the_email_do_not_matter(self):
+        for email in ('Old.Account@gmail.com', 'old.account@gmail.com', 'OLD.ACCOUNT@GMAIL.COM'):
+            response = self.login(email)
+            self.assertEqual(response.status_code, status.HTTP_200_OK, email)
+            self.assertEqual(response.data['user']['username'], 'capitals')
+
+    def test_a_wrong_password_is_still_refused(self):
+        self.assertEqual(self.login('old.account@gmail.com', 'nope').status_code, 400)
+        self.assertEqual(self.login('old.account@gmail.com', 'PW-12345').status_code, 400)
+
+    def test_the_same_email_in_other_capitals_cannot_register(self):
+        response = self.client.post('/api/account/register', {
+            'username': 'second', 'email': 'old.account@gmail.com', 'password': 'pw-12345'})
+        self.assertEqual(response.status_code, 400)
 
 
 class ProfileUpdateTests(APITestCase):
@@ -209,5 +241,5 @@ class EquippedFrameTests(APITestCase):
         self.assertEqual(response.data['progress']['level'], 1)
         self.assertEqual(
             [frame['key'] for frame in response.data['progress']['frames']],
-            ['bronze', 'explorer', 'debater', 'gold', 'legend'],
+            ['bronze', 'explorer', 'debater', 'gold', 'legend', 'gotham', 'wizarding', 'tribute'],
         )

@@ -5,10 +5,15 @@ from django.core.cache import cache
 from django.db.models import Count, Max
 from django.utils import timezone
 from rest_framework.exceptions import APIException
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from config.guests import GuestFilmsMixin
+from takes.services import friend_ids
+
 from .catalog import film_backdrop_stills, film_detail, try_stored_film
+from .links import films_like
 from .models import Film, FilmEntry
 from .serializers import PageParamSerializer
 from .services import lists_containing
@@ -19,6 +24,7 @@ from .movie_source import (
     search_movies,
 )
 from .people import PersonNotFound, person_detail
+from .suggestions import suggestions, with_suggestions
 from .watchmode import (
     discover_movies,
     film_genres,
@@ -29,6 +35,7 @@ from .watchmode import (
 
 POPULAR_WINDOW = timedelta(days=7)
 POPULAR_LIMIT = 10
+FRIENDS_LIMIT = 20
 POPULAR_CACHE_KEY = 'films:popular_this_week'
 POPULAR_CACHE_SECONDS = 60 * 10
 
@@ -42,7 +49,7 @@ class QueryTooShort(APIException):
     default_detail = f'Search needs at least {MIN_QUERY_LENGTH} characters.'
 
 
-class FilmSearchView(APIView):
+class FilmSearchView(GuestFilmsMixin, APIView):
     def get(self, request):
         query = (request.query_params.get('q') or '').strip()[:MAX_QUERY_LENGTH]
         if len(query) < MIN_QUERY_LENGTH:
@@ -51,7 +58,12 @@ class FilmSearchView(APIView):
         page_params.is_valid(raise_exception=True)
         page = page_params.validated_data['page']
 
-        payload = search_movies(query, page)
+        try:
+            payload = search_movies(query, page)
+        except MovieSourceUnavailable:
+            # OMDb also refuses short words with too many matches.
+            payload = None
+        payload = with_suggestions(query, page, payload)
         ids = [row['film_id'] for row in payload['results']]
         memberships = lists_containing(request.user, ids)
         results = [
@@ -59,6 +71,19 @@ class FilmSearchView(APIView):
             for row in payload['results']
         ]
         return Response({**payload, 'results': results})
+
+
+class SuggestView(GuestFilmsMixin, APIView):
+    """Films and people for what was typed so far, best match first."""
+
+    def get(self, request):
+        query = (request.query_params.get('q') or '').strip()[:MAX_QUERY_LENGTH]
+        if len(query) < MIN_QUERY_LENGTH:
+            raise QueryTooShort()
+        kind = request.query_params.get('type')
+        return Response({
+            'results': suggestions(query, kind if kind in ('film', 'person') else None),
+        })
 
 
 class InvalidBrowseFilter(APIException):
@@ -92,7 +117,7 @@ def _code_param(request, name, normalize):
     return normalize(raw)
 
 
-class BrowseFilmsView(APIView):
+class BrowseFilmsView(GuestFilmsMixin, APIView):
     """Most popular films, optionally for one release year or one streaming service."""
 
     def get(self, request):
@@ -122,29 +147,29 @@ class BrowseFilmsView(APIView):
         return Response({**payload, 'results': results})
 
 
-class StreamingProvidersView(APIView):
+class StreamingProvidersView(GuestFilmsMixin, APIView):
     def get(self, request):
         return Response(streaming_providers())
 
 
-class FilmGenresView(APIView):
+class FilmGenresView(GuestFilmsMixin, APIView):
     def get(self, request):
         return Response(film_genres())
 
 
-class StreamingCountriesView(APIView):
+class StreamingCountriesView(GuestFilmsMixin, APIView):
     def get(self, request):
         return Response(streaming_countries())
 
 
-class FilmDetailView(APIView):
+class FilmDetailView(GuestFilmsMixin, APIView):
     def get(self, request, film_id):
         payload = film_detail(film_id)
         memberships = lists_containing(request.user, [film_id])
         return Response({**payload, 'in_lists': memberships.get(film_id, [])})
 
 
-class FilmStillsView(APIView):
+class FilmStillsView(GuestFilmsMixin, APIView):
     def get(self, request, film_id):
         try:
             payload = film_stills(film_id)
@@ -156,12 +181,17 @@ class FilmStillsView(APIView):
         return Response(payload)
 
 
-class PersonDetailView(APIView):
+class FilmsLikeView(GuestFilmsMixin, APIView):
+    def get(self, request, film_id):
+        return Response(films_like(film_id))
+
+
+class PersonDetailView(GuestFilmsMixin, APIView):
     def get(self, request, person_id):
         return Response(person_detail(person_id))
 
 
-class WatchmodePersonDetailView(APIView):
+class WatchmodePersonDetailView(GuestFilmsMixin, APIView):
     def get(self, request, watchmode_id):
         imdb_id = person_imdb_id(int(watchmode_id))
         if imdb_id is None:
@@ -169,7 +199,31 @@ class WatchmodePersonDetailView(APIView):
         return Response(person_detail(imdb_id))
 
 
-class PopularThisWeekView(APIView):
+def _with_details(rows, count):
+    """Each row's film with its title and cover, and how often it was counted.
+    Films nothing is known about are left out."""
+    stored = {
+        film.imdb_id: film
+        for film in Film.objects.filter(imdb_id__in=[row['film_id'] for row in rows])
+    }
+    results = []
+    for row in rows:
+        # Films are stored the first time someone opens them, so a popular
+        # film may still need its details fetched here (once).
+        film = stored.get(row['film_id']) or try_stored_film(row['film_id'])
+        if film is None:
+            continue
+        results.append({
+            'film_id': film.imdb_id,
+            'title': film.title,
+            'year': film.year,
+            'poster_url': film.poster_url,
+            count: row[count],
+        })
+    return results
+
+
+class PopularThisWeekView(GuestFilmsMixin, APIView):
     """Films most often added to someone's watched or watchlist this week.
 
     Counts adds across all users (no names are returned) and returns the top
@@ -191,25 +245,22 @@ class PopularThisWeekView(APIView):
             .annotate(adds=Count('id'), latest=Max('created_at'))
             .order_by('-adds', '-latest')[:POPULAR_LIMIT]
         )
-        stored = {
-            film.imdb_id: film
-            for film in Film.objects.filter(imdb_id__in=[row['film_id'] for row in rows])
-        }
-
-        results = []
-        for row in rows:
-            # Films are stored the first time someone opens them, so a popular
-            # film may still need its details fetched here (once).
-            film = stored.get(row['film_id']) or try_stored_film(row['film_id'])
-            if film is None:
-                continue
-            results.append({
-                'film_id': film.imdb_id,
-                'title': film.title,
-                'year': film.year,
-                'poster_url': film.poster_url,
-                'adds': row['adds'],
-            })
-
+        results = _with_details(rows, 'adds')
         cache.set(POPULAR_CACHE_KEY, results, POPULAR_CACHE_SECONDS)
         return Response(results)
+
+
+class PopularWithFriendsView(APIView):
+    """Films the viewer's friends have watched, keep for later or put in their
+    top 5, the ones most friends share first. Says how many friends, not who."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        rows = list(
+            FilmEntry.objects.filter(user_id__in=friend_ids(request.user))
+            .values('film_id')
+            .annotate(friends=Count('user_id', distinct=True), latest=Max('created_at'))
+            .order_by('-friends', '-latest')[:FRIENDS_LIMIT]
+        )
+        return Response(_with_details(rows, 'friends'))
