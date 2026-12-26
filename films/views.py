@@ -3,7 +3,7 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from .catalog import try_stored_film
+from .catalog import films_at_hand, try_stored_film
 from .errors import ListRuleError
 from .serializers import AddFilmSerializer
 from .services import (
@@ -35,8 +35,8 @@ def _legacy_film_id(request):
     return serializer.validated_data['film_id'], None
 
 
-def _legacy_list_item(film_id):
-    film = try_stored_film(film_id)
+def _legacy_list_item(film_id, films):
+    film = films.get(film_id) or try_stored_film(film_id)
     return {
         'imdp_id': film_id,
         'title': (film.title or None) if film else None,
@@ -45,10 +45,9 @@ def _legacy_list_item(film_id):
 
 
 def _legacy_list(user, list_type):
-    return Response({
-        'data': [_legacy_list_item(film_id) for film_id in film_ids_for(user, list_type)],
-        'status': 200,
-    })
+    ids = list(film_ids_for(user, list_type))
+    films = films_at_hand(ids)
+    return Response({'data': [_legacy_list_item(film_id, films) for film_id in ids], 'status': 200})
 
 
 def _legacy_add(request, add):
@@ -97,10 +96,9 @@ def get_watchlist_movies(request):
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
 def get_popular_movies(request):
-    popular = [
-        {**_legacy_list_item(row['film_id']), 'count': row['count']}
-        for row in popular_watched(20)
-    ]
+    rows = list(popular_watched(20))
+    films = films_at_hand([row['film_id'] for row in rows])
+    popular = [{**_legacy_list_item(row['film_id'], films), 'count': row['count']} for row in rows]
     return Response({'data': popular, 'status': 200})
 
 

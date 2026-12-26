@@ -1,7 +1,7 @@
 """Public collections and takes shown on a person's profile."""
 from django.db.models import Count
 
-from films.models import Film
+from films.catalog import films_at_hand
 from films.services import TOP_5, WATCHED, WATCHLIST, film_ids_for
 from movielists import services as list_services
 from takes import services as take_services
@@ -12,7 +12,7 @@ def profile_content(user, viewer, request):
     shelves = {}
     for kind in (TOP_5, WATCHED, WATCHLIST):
         ids = film_ids_for(user, kind)
-        films = {film.imdb_id: film for film in Film.objects.filter(imdb_id__in=ids)}
+        films = films_at_hand(list(ids))
         shelves[kind] = [
             {
                 'film_id': film_id,

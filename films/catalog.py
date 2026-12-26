@@ -7,6 +7,7 @@ from .movie_source import (
     fetch_film_detail,
     watch_providers,
 )
+from .sagas import KNOWN
 from .trailers import trailer_youtube_id
 from .watchmode import title_extras
 
@@ -38,6 +39,18 @@ def _rated(film):
             return None
         Film.objects.filter(pk=film.pk).update(rated=film.rated)
     return film.rated or None
+
+
+def films_at_hand(film_ids):
+    """The films of a list by id, without asking the movie source: joining a
+    saga puts dozens on a list at once. Those of a saga nobody has opened yet
+    come with their title and poster only, and are not saved."""
+    films = {
+        film_id: Film(imdb_id=film_id, title=KNOWN[film_id][0], poster_url=KNOWN[film_id][1])
+        for film_id in film_ids if film_id in KNOWN
+    }
+    films.update(Film.objects.in_bulk(film_ids, field_name='imdb_id'))
+    return films
 
 
 def try_stored_film(film_id):

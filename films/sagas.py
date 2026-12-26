@@ -722,22 +722,6 @@ SAGAS = {
         ('tt0093300', 'Jaws: The Revenge', 1987, 'MV5BZGFiOTU1MTctMTRkMy00ZmVkLTk5YTktODMxZDhlOGQyN2MwXkEyXkFqcGc@._V1_QL75_UX380_CR0,8,380,562_.jpg'),
     )),
     # comedy
-    'sonic': ('comedy', 'Sonic the Hedgehog', (
-        ('tt3794354', 'Sonic the Hedgehog', 2020, 'MV5BYTg2Yjc5MzItNzVmMi00MTllLWI2MDQtOTYyOWNjYWIxNzEzXkEyXkFqcGc@._V1_QL75_UY562_CR0,0,380,562_.jpg'),
-        ('tt12412888', 'Sonic the Hedgehog 2', 2022, 'MV5BMDBiYzk0YTMtNWRiYi00YWY0LWE3NjgtYmJiYTAwZmYzOTM0XkEyXkFqcGc@._V1_QL75_UY562_CR0,0,380,562_.jpg'),
-        ('tt18259086', 'Sonic the Hedgehog 3', 2024, 'MV5BMjZjNjE5NDEtOWJjYS00Mjk2LWI1ZDYtOWI1ZWI3MzRjM2UzXkEyXkFqcGc@._V1_QL75_UX380_CR0,8,380,562_.jpg'),
-    )),
-    'paddington': ('comedy', 'Paddington', (
-        ('tt1109624', 'Paddington', 2014, 'MV5BMTAxOTMwOTkwNDZeQTJeQWpwZ15BbWU4MDEyMTI1NjMx._V1_QL75_UX380_CR0,0,380,562_.jpg'),
-        ('tt4468740', 'Paddington 2', 2017, 'MV5BNTk1YzlhMTUtZmU5MC00NmRmLTlkZjItYzQ0NTY4Y2NiNzc4XkEyXkFqcGc@._V1_QL75_UY562_CR0,0,380,562_.jpg'),
-        ('tt5822536', 'Paddington in Peru', 2024, 'MV5BNzMyNWZlYmYtZDgxMC00ZTU3LWFiYzctNGE0ZDc0OTlhZTRlXkEyXkFqcGc@._V1_QL75_UX380_CR0,0,380,562_.jpg'),
-    )),
-    'ghostbusters': ('comedy', 'Ghostbusters', (
-        ('tt0087332', 'Ghostbusters', 1984, 'MV5BYWE0YzYxNDUtMjk2ZC00NTEyLWE1MjktNzFkMjdjOWEwNTcyXkEyXkFqcGc@._V1_QL75_UX380_CR0,4,380,562_.jpg'),
-        ('tt0097428', 'Ghostbusters II', 1989, 'MV5BZThjODU5NTMtMWJiNC00NjNkLWJmM2YtM2EzNDg3NjMxYjU5XkEyXkFqcGc@._V1_QL75_UX380_CR0,5,380,562_.jpg'),
-        ('tt4513678', 'Ghostbusters: Afterlife', 2021, 'MV5BMDJmZmM2NmQtMzhlYi00MGNkLTlhMWUtYjM1MmFlMTA1YTliXkEyXkFqcGc@._V1_QL75_UX380_CR0,0,380,562_.jpg'),
-        ('tt21235248', 'Ghostbusters: Frozen Empire', 2024, 'MV5BOWI5NGUyMzUtMGFiNi00ZTc3LTk1YTQtMDU0NGRjNGIxZTZmXkEyXkFqcGc@._V1_QL75_UX380_CR0,0,380,562_.jpg'),
-    )),
     'home_alone': ('comedy', 'Home Alone', (
         ('tt0099785', 'Home Alone', 1990, 'MV5BNzNmNmQ2ZDEtMTc1MS00NjNiLThlMGUtZmQxNTg1Nzg5NWMzXkEyXkFqcGc@._V1_QL75_UX380_CR0,1,380,562_.jpg'),
         ('tt0104431', 'Home Alone 2: Lost in New York', 1992, 'MV5BOGEyYzRmNzYtYzJjZi00ZjhlLWJiNDktYzZhNTgxMzc1NThlXkEyXkFqcGc@._V1_QL75_UX380_CR0,0,380,562_.jpg'),
@@ -794,6 +778,22 @@ SAGAS = {
         ('tt0212338', 'Meet the Parents', 2000, 'MV5BZmE0MGI0OTctOGRlMy00MDdjLTg4M2EtNzFmZWNiNDhjYTgzXkEyXkFqcGc@._V1_QL75_UX380_CR0,1,380,562_.jpg'),
         ('tt0290002', 'Meet the Fockers', 2004, 'MV5BMGI0NDZhODctZWYwNC00ZGZhLTg2N2UtMzdiZjM0OTM4NTY0XkEyXkFqcGc@._V1_QL75_UX380_CR0,0,380,562_.jpg'),
         ('tt0970866', 'Little Fockers', 2010, 'MV5BMTkwNjE3NjQwOV5BMl5BanBnXkFtZTcwNzAyNTMwNA@@._V1_QL75_UX380_CR0,0,380,562_.jpg'),
+    )),
+    'sonic': ('comedy', 'Sonic the Hedgehog', (
+        ('tt3794354', 'Sonic the Hedgehog', 2020, 'MV5BYTg2Yjc5MzItNzVmMi00MTllLWI2MDQtOTYyOWNjYWIxNzEzXkEyXkFqcGc@._V1_QL75_UY562_CR0,0,380,562_.jpg'),
+        ('tt12412888', 'Sonic the Hedgehog 2', 2022, 'MV5BMDBiYzk0YTMtNWRiYi00YWY0LWE3NjgtYmJiYTAwZmYzOTM0XkEyXkFqcGc@._V1_QL75_UY562_CR0,0,380,562_.jpg'),
+        ('tt18259086', 'Sonic the Hedgehog 3', 2024, 'MV5BMjZjNjE5NDEtOWJjYS00Mjk2LWI1ZDYtOWI1ZWI3MzRjM2UzXkEyXkFqcGc@._V1_QL75_UX380_CR0,8,380,562_.jpg'),
+    )),
+    'paddington': ('comedy', 'Paddington', (
+        ('tt1109624', 'Paddington', 2014, 'MV5BMTAxOTMwOTkwNDZeQTJeQWpwZ15BbWU4MDEyMTI1NjMx._V1_QL75_UX380_CR0,0,380,562_.jpg'),
+        ('tt4468740', 'Paddington 2', 2017, 'MV5BNTk1YzlhMTUtZmU5MC00NmRmLTlkZjItYzQ0NTY4Y2NiNzc4XkEyXkFqcGc@._V1_QL75_UY562_CR0,0,380,562_.jpg'),
+        ('tt5822536', 'Paddington in Peru', 2024, 'MV5BNzMyNWZlYmYtZDgxMC00ZTU3LWFiYzctNGE0ZDc0OTlhZTRlXkEyXkFqcGc@._V1_QL75_UX380_CR0,0,380,562_.jpg'),
+    )),
+    'ghostbusters': ('comedy', 'Ghostbusters', (
+        ('tt0087332', 'Ghostbusters', 1984, 'MV5BYWE0YzYxNDUtMjk2ZC00NTEyLWE1MjktNzFkMjdjOWEwNTcyXkEyXkFqcGc@._V1_QL75_UX380_CR0,4,380,562_.jpg'),
+        ('tt0097428', 'Ghostbusters II', 1989, 'MV5BZThjODU5NTMtMWJiNC00NjNkLWJmM2YtM2EzNDg3NjMxYjU5XkEyXkFqcGc@._V1_QL75_UX380_CR0,5,380,562_.jpg'),
+        ('tt4513678', 'Ghostbusters: Afterlife', 2021, 'MV5BMDJmZmM2NmQtMzhlYi00MGNkLTlhMWUtYjM1MmFlMTA1YTliXkEyXkFqcGc@._V1_QL75_UX380_CR0,0,380,562_.jpg'),
+        ('tt21235248', 'Ghostbusters: Frozen Empire', 2024, 'MV5BOWI5NGUyMzUtMGFiNi00ZTc3LTk1YTQtMDU0NGRjNGIxZTZmXkEyXkFqcGc@._V1_QL75_UX380_CR0,0,380,562_.jpg'),
     )),
     # drama
     'godfather': ('drama', 'The Godfather', (
@@ -856,4 +856,12 @@ SAGAS = {
         ('tt0369060', 'Infernal Affairs II', 2003, 'MV5BMWJjMWVlNjAtNTQ0YS00ZDk1LWE0YjktNzQzODZiZDI1NmQ5XkEyXkFqcGc@._V1_QL75_UX380_CR0,4,380,562_.jpg'),
         ('tt0374339', 'Infernal Affairs III', 2003, 'MV5BOGI3YTcxYjctNzU3Yi00Mzk5LTg4MGYtYjZhNGMxYzIwOTNjXkEyXkFqcGc@._V1_QL75_UY562_CR9,0,380,562_.jpg'),
     )),
+}
+
+# imdb_id: (title, poster address), for lists that hold a film before anyone
+# has opened it.
+KNOWN = {
+    film_id: (title, POSTERS + poster)
+    for _, _, films in SAGAS.values()
+    for film_id, title, _, poster in films
 }

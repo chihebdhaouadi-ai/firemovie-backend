@@ -53,3 +53,14 @@ class SagaTests(APITestCase):
         item = self.client.get('/api/challenges/blade/').data
         self.assertTrue(item['completed'])
         self.assertIsNone(item['frame'])
+
+    def test_joining_a_long_one_keeps_the_list_quick(self):
+        self.client.post('/api/challenges/marvel/join/')
+        with patch('films.catalog.fetch_film_detail') as ask:
+            rows = self.client.get('/api/film/get_watch_list_movies').data['data']
+        ask.assert_not_called()
+        self.assertEqual(len(rows), len(CHALLENGES['marvel']['films']))
+        self.assertTrue(all(row['title'] and row['poster_url'] for row in rows))
+        # On the profile too, before anyone has opened the films.
+        shelf = self.client.get(f'/api/account/users/{self.user.pk}/content').data['shelves']['watchlist']
+        self.assertTrue(all(row['title'] and row['poster_url'] for row in shelf))
