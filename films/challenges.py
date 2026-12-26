@@ -21,7 +21,6 @@ from messaging.models import Block
 from social.serializers import UserCardSerializer
 from takes.services import friend_ids
 
-from .catalog import try_stored_film
 from .errors import ListRuleError
 from .models import (
     Challenge,
@@ -31,47 +30,21 @@ from .models import (
     ChallengeInvite,
     FilmEntry,
 )
+from .sagas import POSTERS, SAGAS
 from .services import WATCHED, WATCHLIST
 
-# Each film: (imdb_id, title, year). Titles are a fallback when the film
-# isn't cached yet and the movie source is unreachable.
+# Frames are the prize of these; the other sagas have none.
+_FRAMES = {'batman': 'gotham', 'wizarding': 'wizarding', 'hunger_games': 'tribute'}
+
 CHALLENGES = {
-    'batman': {
-        'frame': 'gotham',
-        'films': (
-            ('tt0096895', 'Batman', 1989),
-            ('tt0103776', 'Batman Returns', 1992),
-            ('tt0112462', 'Batman Forever', 1995),
-            ('tt0118688', 'Batman & Robin', 1997),
-            ('tt0372784', 'Batman Begins', 2005),
-            ('tt0468569', 'The Dark Knight', 2008),
-            ('tt1345836', 'The Dark Knight Rises', 2012),
-            ('tt1877830', 'The Batman', 2022),
-        ),
-    },
-    'wizarding': {
-        'frame': 'wizarding',
-        'films': (
-            ('tt0241527', "Harry Potter and the Philosopher's Stone", 2001),
-            ('tt0295297', 'Harry Potter and the Chamber of Secrets', 2002),
-            ('tt0304141', 'Harry Potter and the Prisoner of Azkaban', 2004),
-            ('tt0330373', 'Harry Potter and the Goblet of Fire', 2005),
-            ('tt0373889', 'Harry Potter and the Order of the Phoenix', 2007),
-            ('tt0417741', 'Harry Potter and the Half-Blood Prince', 2009),
-            ('tt0926084', 'Harry Potter and the Deathly Hallows: Part 1', 2010),
-            ('tt1201607', 'Harry Potter and the Deathly Hallows: Part 2', 2011),
-        ),
-    },
-    'hunger_games': {
-        'frame': 'tribute',
-        'films': (
-            ('tt1392170', 'The Hunger Games', 2012),
-            ('tt1951264', 'The Hunger Games: Catching Fire', 2013),
-            ('tt1951265', 'The Hunger Games: Mockingjay - Part 1', 2014),
-            ('tt1951266', 'The Hunger Games: Mockingjay - Part 2', 2015),
-            ('tt10545296', 'The Hunger Games: The Ballad of Songbirds & Snakes', 2023),
-        ),
-    },
+    key: {
+        'group': group,
+        # The app names the first three itself, in the reader's language.
+        'name': None if key in _FRAMES else name,
+        'frame': _FRAMES.get(key),
+        'films': films,
+    }
+    for key, (group, name, films) in SAGAS.items()
 }
 
 # Window for 'recent_joins'.
@@ -85,7 +58,7 @@ MEMBERS_LIMIT = 100
 ACTIVITY_LIMIT = 40
 
 # Frame key -> challenge key, for reputation.progress_for.
-FRAME_CHALLENGES = {spec['frame']: key for key, spec in CHALLENGES.items()}
+FRAME_CHALLENGES = {frame: key for key, frame in _FRAMES.items()}
 
 _CUSTOM_KEY = re.compile(r'c(\d{1,12})')
 
@@ -95,9 +68,12 @@ class _Set:
     """One challenge of either kind, ready to be shown."""
 
     key: str
-    # (film_id, title, year, poster_url); curated posters come from the catalog.
+    # (film_id, title, year, poster_url)
     films: list = field(default_factory=list)
     frame: str | None = None
+    # Curated ones: which kind of films, and what it is called.
+    group: str | None = None
+    name: str | None = None
     challenge: Challenge | None = None
 
     @property
@@ -113,7 +89,13 @@ def _curated(key):
     spec = CHALLENGES.get(key)
     if spec is None:
         raise _not_found()
-    return _Set(key=key, films=[(*film, None) for film in spec['films']], frame=spec['frame'])
+    return _Set(
+        key=key,
+        films=[(film_id, title, year, POSTERS + poster) for film_id, title, year, poster in spec['films']],
+        frame=spec['frame'],
+        group=spec['group'],
+        name=spec['name'],
+    )
 
 
 def _custom(challenge):
@@ -226,7 +208,8 @@ def payloads(user, sets, request=None, with_films=True):
         payload = {
             'key': item.key,
             'frame': item.frame,
-            'name': made.name if made else None,
+            'group': item.group,
+            'name': made.name if made else item.name,
             'description': made.description if made else None,
             'visibility': made.visibility if made else Challenge.Visibility.PUBLIC,
             'owner': _card(made.owner, request) if made else None,
@@ -244,8 +227,6 @@ def payloads(user, sets, request=None, with_films=True):
             'faces': [_card(other, request) for other in others[:FACES]],
         }
         films = item.films
-        if made is None:
-            films = [_from_catalog(film) for film in films]
         payload['posters'] = [film[3] for film in films if film[3]][:FACES]
         if with_films:
             payload['films'] = [
@@ -261,14 +242,6 @@ def payloads(user, sets, request=None, with_films=True):
             ]
         result.append(payload)
     return result
-
-
-def _from_catalog(film):
-    film_id, title, year, _ = film
-    stored = try_stored_film(film_id)
-    if stored is None:
-        return film
-    return film_id, stored.title or title, stored.year or year, stored.poster_url
 
 
 def challenge_payload(user, key, request=None):
@@ -423,12 +396,13 @@ def share(user, key, recipient_ids, title, message='', request=None):
     if not recipients.issubset(friend_ids(user)):
         raise ListRuleError(400, 'not_friends', 'You can only invite your friends.')
     item = payloads(user, [found], request)[0]
-    card = challenge_card(item, made.name if made else title)
+    title = item['name'] or title
+    card = challenge_card(item, title)
     for recipient_id in sorted(recipients):
         if made is not None and made.owner_id == user.id:
             ChallengeInvite.objects.get_or_create(challenge=made, user_id=recipient_id)
         if post_challenge_card(user, recipient_id, card, note=message) is not None:
-            _dare(user, recipient_id, key, made.name if made else title)
+            _dare(user, recipient_id, key, title)
     return len(recipients)
 
 

@@ -3,8 +3,6 @@ from datetime import timedelta
 
 from django.contrib.auth import get_user_model
 from rest_framework.test import APITestCase
-from unittest.mock import patch
-
 from films import challenges
 from films.models import ChallengeDare, FilmEntry
 from messaging.models import Block
@@ -13,7 +11,6 @@ from social.models import FriendRequest, Notification
 KEY = 'batman'
 
 
-@patch('films.challenges.try_stored_film', return_value=None)
 class DareTests(APITestCase):
     def setUp(self):
         self.ana, self.bo = (
@@ -36,7 +33,7 @@ class DareTests(APITestCase):
     def kinds(self):
         return [row['kind'] for row in self.client.get('/api/social/notifications').data['results']]
 
-    def test_tells_once_and_reminds_every_few_days(self, _):
+    def test_tells_once_and_reminds_every_few_days(self):
         self.dare()
         self.dare()
         first = self.client.get('/api/social/notifications').data['results']
@@ -50,7 +47,7 @@ class DareTests(APITestCase):
         self.assertEqual(self.kinds(), ['challenge_reminder', 'challenge'])
         self.assertEqual(self.client.get('/api/social/notifications').data['unread_count'], 2)
 
-    def test_stops_when_finished(self, _):
+    def test_stops_when_finished(self):
         self.dare()
         for film_id in challenges.find(self.bo, KEY).film_ids:
             FilmEntry.objects.create(user=self.bo, film_id=film_id, list_type='watched')
@@ -58,7 +55,7 @@ class DareTests(APITestCase):
         self.assertEqual(self.kinds(), ['challenge'])
         self.assertFalse(ChallengeDare.objects.exists())
 
-    def test_stops_when_turned_down_or_left(self, _):
+    def test_stops_when_turned_down_or_left(self):
         for path in ('invite', 'join'):
             Notification.objects.all().delete()
             self.dare()
@@ -70,7 +67,7 @@ class DareTests(APITestCase):
             self.later()
             self.assertEqual(self.kinds(), ['challenge'])
 
-    def test_stops_with_the_friendship_or_a_block(self, _):
+    def test_stops_with_the_friendship_or_a_block(self):
         self.dare()
         self.friends.delete()
         self.later()
@@ -82,7 +79,7 @@ class DareTests(APITestCase):
         self.later()
         self.assertNotIn('challenge_reminder', self.kinds())
 
-    def test_a_blocked_friend_hears_nothing(self, _):
+    def test_a_blocked_friend_hears_nothing(self):
         Block.objects.create(blocker=self.bo, blocked=self.ana)
         self.dare()
         self.assertEqual(self.kinds(), [])
