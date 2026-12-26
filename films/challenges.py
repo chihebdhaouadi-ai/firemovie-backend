@@ -23,7 +23,14 @@ from takes.services import friend_ids
 
 from .catalog import try_stored_film
 from .errors import ListRuleError
-from .models import Challenge, ChallengeEnrollment, ChallengeFilm, ChallengeInvite, FilmEntry
+from .models import (
+    Challenge,
+    ChallengeDare,
+    ChallengeEnrollment,
+    ChallengeFilm,
+    ChallengeInvite,
+    FilmEntry,
+)
 from .services import WATCHED, WATCHLIST
 
 # Each film: (imdb_id, title, year). Titles are a fallback when the film
@@ -200,6 +207,12 @@ def payloads(user, sets, request=None, with_films=True):
         user=user, challenge__in=[item.challenge.pk for item in sets if item.challenge],
     ).values_list('challenge_id', flat=True))
 
+    dared = {}
+    for dare in ChallengeDare.objects.filter(
+        recipient=user, challenge_key__in=keys,
+    ).exclude(sender_id__in=hidden).select_related('sender').order_by('created_at'):
+        dared.setdefault(dare.challenge_key, dare.sender)
+
     result = []
     for item in sets:
         ids = item.film_ids
@@ -220,6 +233,8 @@ def payloads(user, sets, request=None, with_films=True):
             'is_mine': made is not None and made.owner_id == user.id,
             # Asked to join, and has not answered yet.
             'invited': made is not None and made.pk in invited and not joined,
+            # The friend who sent it, while reminders go on.
+            'challenged_by': _card(dared[item.key], request) if item.key in dared else None,
             'total': len(ids),
             'watched': len(seen),
             'joined': joined,
@@ -383,11 +398,13 @@ def leave(user, key):
     if found.challenge is not None and found.challenge.owner_id == user.id:
         raise ListRuleError(400, 'owner_stays', 'Delete the challenge instead of leaving it.')
     ChallengeEnrollment.objects.filter(user=user, challenge_key=key).delete()
+    ChallengeDare.objects.filter(recipient=user, challenge_key=key).delete()
 
 
 def decline(user, key):
     """Turn an invitation down."""
     found = find(user, key)
+    ChallengeDare.objects.filter(recipient=user, challenge_key=key).delete()
     if found.challenge is not None:
         ChallengeInvite.objects.filter(challenge=found.challenge, user=user).delete()
 
@@ -410,8 +427,65 @@ def share(user, key, recipient_ids, title, message='', request=None):
     for recipient_id in sorted(recipients):
         if made is not None and made.owner_id == user.id:
             ChallengeInvite.objects.get_or_create(challenge=made, user_id=recipient_id)
-        post_challenge_card(user, recipient_id, card, note=message)
+        if post_challenge_card(user, recipient_id, card, note=message) is not None:
+            _dare(user, recipient_id, key, made.name if made else title)
     return len(recipients)
+
+
+# How long after the last word a friend is reminded.
+REMIND_EVERY = timedelta(days=3)
+
+
+def _dare(sender, recipient_id, key, title):
+    """Tells the friend once; sending it again only sends the card."""
+    from social.models import Notification
+
+    _, new = ChallengeDare.objects.get_or_create(
+        sender=sender, recipient_id=recipient_id, challenge_key=key,
+        defaults={'title': title[:80], 'told_at': timezone.now()},
+    )
+    if new:
+        Notification.objects.create(
+            recipient_id=recipient_id, actor=sender, kind=Notification.Kind.CHALLENGE,
+            challenge_key=key, message=title[:80],
+        )
+
+
+def remind(user):
+    """Reminds [user] of the challenges friends sent them, each every few days
+    until they finish it, turn it down or leave it. Asked for with their
+    notifications, so nobody away for a month comes back to ten."""
+    from social.models import Notification
+
+    now = timezone.now()
+    due = list(
+        ChallengeDare.objects.filter(recipient=user, told_at__lte=now - REMIND_EVERY)
+        .select_related('sender')
+    )
+    if not due:
+        return
+    friends = friend_ids(user)
+    hidden = _hidden_from(user)
+    for dare in due:
+        try:
+            ids = find(user, dare.challenge_key).film_ids
+        except ListRuleError:
+            dare.delete()
+            continue
+        watched = FilmEntry.objects.filter(
+            user=user, list_type=WATCHED, film_id__in=ids,
+        ).values('film_id').distinct().count()
+        if watched >= len(ids) or dare.sender_id not in friends or dare.sender_id in hidden:
+            dare.delete()
+            continue
+        # Two requests at once remind only once.
+        if not ChallengeDare.objects.filter(pk=dare.pk, told_at=dare.told_at).update(told_at=now):
+            continue
+        same = {'recipient': user, 'actor': dare.sender, 'challenge_key': dare.challenge_key}
+        Notification.objects.filter(kind=Notification.Kind.CHALLENGE_REMINDER, **same).delete()
+        Notification.objects.create(
+            kind=Notification.Kind.CHALLENGE_REMINDER, message=dare.title, **same,
+        )
 
 
 def members(user, key, request=None):

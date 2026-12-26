@@ -19,9 +19,25 @@ def stored_film(film_id):
         detail = fetch_film_detail(film_id)
         film, _ = Film.objects.update_or_create(
             imdb_id=film_id,
-            defaults={field: detail[field] for field in STORED_FIELDS},
+            defaults={
+                **{field: detail[field] for field in STORED_FIELDS},
+                'rated': detail.get('rated', ''),
+            },
         )
     return film
+
+
+def _rated(film):
+    """Films kept before ratings were are asked about once, when opened."""
+    if film.rated is None:
+        try:
+            film.rated = fetch_film_detail(film.imdb_id).get('rated', '')
+        except FilmNotFound:
+            film.rated = ''
+        except (MovieSourceNotConfigured, MovieSourceUnavailable):
+            return None
+        Film.objects.filter(pk=film.pk).update(rated=film.rated)
+    return film.rated or None
 
 
 def try_stored_film(film_id):
@@ -58,6 +74,7 @@ def film_detail(film_id):
     return {
         'film_id': film.imdb_id,
         **{field: getattr(film, field) for field in STORED_FIELDS},
+        'rated': _rated(film),
         # The app plays this in its own player; trailer_url is the plain link.
         'trailer_youtube_id': video_id,
         'backdrop_url': extras.get('backdrop_url'),

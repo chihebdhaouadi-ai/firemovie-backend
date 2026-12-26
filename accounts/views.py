@@ -1,7 +1,9 @@
+import datetime
+
 from django.shortcuts import get_object_or_404
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
-from rest_framework.exceptions import PermissionDenied
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.authtoken.models import Token
@@ -114,9 +116,32 @@ def public_profile_content(request, user_id):
 @permission_classes([IsAuthenticated])
 def user_activity(request, user_id):
     """What someone did lately, for their friends and themselves only."""
-    from .activity import activity, may_see_activity, read_cursor
+    from .activity import activity, may_see_activity, read_cursor, read_span
 
     user = get_object_or_404(User, pk=user_id)
     if not may_see_activity(request.user, user):
         raise PermissionDenied('Only friends see this.', code='friends_only')
-    return Response(activity(user, request.user, read_cursor(request.query_params.get('before'))))
+    query = request.query_params
+    if 'from' in query:
+        # One day of the calendar; 25 hours when the clocks go back.
+        span = read_span(query['from'], query.get('to'), datetime.timedelta(hours=26))
+        if span is None:
+            raise ValidationError('Bad from or to.')
+        return Response(activity(user, request.user, span=span))
+    return Response(activity(user, request.user, read_cursor(query.get('before'))))
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def user_activity_calendar(request, user_id):
+    """What someone did in a month, in short, for the same people."""
+    from .activity import calendar, may_see_activity, read_span
+
+    user = get_object_or_404(User, pk=user_id)
+    if not may_see_activity(request.user, user):
+        raise PermissionDenied('Only friends see this.', code='friends_only')
+    query = request.query_params
+    span = read_span(query.get('from'), query.get('to'), datetime.timedelta(days=32))
+    if span is None:
+        raise ValidationError('Bad from or to.')
+    return Response(calendar(user, span))

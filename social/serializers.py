@@ -40,7 +40,7 @@ class NotificationSerializer(serializers.ModelSerializer):
         model = Notification
         fields = (
             'id', 'kind', 'actor', 'friend_request_id', 'suggestion', 'take', 'comment_id',
-            'message', 'read', 'created_at',
+            'message', 'challenge_key', 'read', 'created_at',
         )
 
     def get_friend_request_id(self, notification):

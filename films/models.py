@@ -15,6 +15,8 @@ class Film(models.Model):
     director = models.CharField(max_length=200, null=True, blank=True)
     poster_url = models.CharField(max_length=500, null=True, blank=True)
     rating = models.FloatField(null=True, blank=True)
+    # The US age rating, such as PG-13; '' when it has none, null until asked.
+    rated = models.CharField(max_length=20, null=True, blank=True)
     fetched_at = models.DateTimeField(auto_now=True)
 
     class Meta:
@@ -231,4 +233,30 @@ class ChallengeInvite(models.Model):
         db_table = 'challenge_invites'
         constraints = [
             UniqueConstraint(fields=['challenge', 'user'], name='challenge_invite_unique'),
+        ]
+
+
+class ChallengeDare(models.Model):
+    """A challenge someone sent a friend, who is reminded of it until they
+    finish it or say no."""
+
+    sender = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='dares_sent',
+    )
+    recipient = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='dares',
+    )
+    challenge_key = models.CharField(max_length=40)
+    # What the sender saw it called: the server has no name for curated ones.
+    title = models.CharField(max_length=80, blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+    # When the friend last heard of it.
+    told_at = models.DateTimeField()
+
+    class Meta:
+        db_table = 'challenge_dares'
+        constraints = [
+            UniqueConstraint(
+                fields=['sender', 'recipient', 'challenge_key'], name='challenge_dare_unique',
+            ),
         ]

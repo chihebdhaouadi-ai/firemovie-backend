@@ -16,6 +16,8 @@ from takes.models import FilmReaction, Take, TakeComment, TakeVote, VoteKind
 from takes.services import friend_ids
 
 PAGE = 30
+# The most one day of the calendar tells.
+DAY_LIMIT = 200
 SHARED_FILMS = 12
 _EPOCH = datetime.datetime(1970, 1, 1, tzinfo=datetime.timezone.utc)
 _MICROSECOND = datetime.timedelta(microseconds=1)
@@ -113,14 +115,20 @@ def _shared(user, viewer):
     }
 
 
-def activity(user, viewer, cursor=None):
+def _between(rows, span):
+    return rows if span is None else rows.filter(created_at__gte=span[0], created_at__lt=span[1])
+
+
+def activity(user, viewer, cursor=None, span=None):
+    """[span]: only what happened from its first moment to its last, all at once."""
     rows = []
     for rank, (kind, source) in enumerate(_SOURCES):
-        found = _after(source(user), rank, cursor).order_by('-created_at', '-pk')
-        rows += [(kind, rank, row) for row in found[:PAGE + 1]]
+        found = _between(_after(source(user), rank, cursor), span).order_by('-created_at', '-pk')
+        rows += [(kind, rank, row) for row in found[:(PAGE if span is None else DAY_LIMIT) + 1]]
     rows.sort(key=lambda item: (-((item[2].created_at - _EPOCH) // _MICROSECOND), item[1], -item[2].pk))
-    more = len(rows) > PAGE
-    rows = rows[:PAGE]
+    limit = PAGE if span is None else DAY_LIMIT
+    more = span is None and len(rows) > limit
+    rows = rows[:limit]
 
     def take_of(kind, row):
         return row if kind == 'take' else row.take if kind in ('comment', 'like') else None
@@ -184,5 +192,41 @@ def activity(user, viewer, cursor=None):
         'items': items,
         'next': _cursor(last[2].created_at, last[1], last[2].pk) if more else None,
         # Only with the first page, and not for yourself.
-        'shared': _shared(user, viewer) if cursor is None and viewer.pk != user.pk else None,
+        'shared': _shared(user, viewer) if cursor is None and span is None and viewer.pk != user.pk else None,
+    }
+
+
+def read_span(start, end, longest):
+    """Two moments as the app sends them, in its own time zone; None unless
+    they make sense and are at most [longest] apart."""
+    from django.utils.dateparse import parse_datetime
+
+    try:
+        first, last = parse_datetime(start or ''), parse_datetime(end or '')
+    except ValueError:
+        return None
+    if first is None or last is None or first.tzinfo is None or last.tzinfo is None:
+        return None
+    return (first, last) if first < last <= first + longest else None
+
+
+def calendar(user, span):
+    """What happened in [span] in few words: when, what kind and which film,
+    newest first. The app, which knows the time zone, sorts it into days."""
+    found = []
+    for kind, source in _SOURCES:
+        for row in _between(source(user), span).order_by('-created_at', '-pk')[:500]:
+            film_id = row.film_id if isinstance(row, (FilmEntry, Take)) else ''
+            found.append((row.created_at, kind, film_id))
+    found.sort(key=lambda item: item[0], reverse=True)
+    films = _films({film_id for _, _, film_id in found if film_id})
+    return {
+        'items': [
+            {
+                'created_at': at,
+                'kind': kind,
+                'poster_url': films[film_id].poster_url if film_id in films else None,
+            }
+            for at, kind, film_id in found
+        ],
     }
