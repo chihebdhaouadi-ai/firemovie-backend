@@ -1,6 +1,4 @@
 from datetime import timedelta
-from unittest.mock import patch
-
 from django.contrib.auth import get_user_model
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
@@ -17,7 +15,6 @@ THIEF = {'film_id': 'tt0083190', 'title': 'Thief'}
 URL = '/api/challenges/'
 
 
-@patch('films.challenges.try_stored_film', return_value=None)
 class PeopleChallengeTests(APITestCase):
     def setUp(self):
         self.ana, self.bo, self.cy = (
@@ -50,7 +47,7 @@ class PeopleChallengeTests(APITestCase):
 
     # Making
 
-    def test_whoever_makes_one_takes_part(self, _):
+    def test_whoever_makes_one_takes_part(self):
         key = self.make(description='Two a week')
         item = self.client.get(f'{URL}{key}/').data
         self.assertEqual(
@@ -64,7 +61,7 @@ class PeopleChallengeTests(APITestCase):
         # Its films are on the watchlist, like in any challenge.
         self.assertTrue(all(film['in_watchlist'] for film in item['films']))
 
-    def test_needs_a_name_and_two_different_films(self, _):
+    def test_needs_a_name_and_two_different_films(self):
         for body in (
             {'name': '', 'films': [HEAT, RONIN]},
             {'name': 'One', 'films': [HEAT, HEAT]},
@@ -74,7 +71,7 @@ class PeopleChallengeTests(APITestCase):
             self.assertEqual(self.client.post(URL, body, format='json').status_code, 400, body)
         self.assertFalse(Challenge.objects.exists())
 
-    def test_only_its_maker_changes_or_deletes_it(self, _):
+    def test_only_its_maker_changes_or_deletes_it(self):
         key = self.make()
         self.as_(self.bo).client.post(f'{URL}{key}/join/')
         self.assertEqual(self.client.patch(f'{URL}{key}/', {'name': 'Mine'}).status_code, 403)
@@ -88,13 +85,13 @@ class PeopleChallengeTests(APITestCase):
         self.assertEqual(self.client.delete(f'{URL}{key}/').status_code, 204)
         self.assertFalse(ChallengeEnrollment.objects.exists())
 
-    def test_curated_ones_belong_to_nobody(self, _):
+    def test_curated_ones_belong_to_nobody(self):
         self.assertEqual(self.client.patch(f'{URL}batman/', {'name': 'x'}).status_code, 403)
         self.assertEqual(self.client.delete(f'{URL}batman/').status_code, 403)
 
     # Private
 
-    def test_a_private_one_does_not_exist_for_others(self, _):
+    def test_a_private_one_does_not_exist_for_others(self):
         key = self.make(visibility='private')
         self.as_(self.cy)
         for path in ('', 'members/', 'activity/'):
@@ -107,7 +104,7 @@ class PeopleChallengeTests(APITestCase):
         self.assertEqual(self.keys('browse/', q='heist'), [])
         self.assertEqual(self.keys('browse/', q='Heat'), [])
 
-    def test_sharing_a_private_one_invites(self, _):
+    def test_sharing_a_private_one_invites(self):
         key = self.make(visibility='private')
         response = self.client.post(
             f'{URL}{key}/share/', {'recipient_ids': [self.bo.id], 'message': 'Join me'},
@@ -129,7 +126,7 @@ class PeopleChallengeTests(APITestCase):
         self.assertTrue(joined['joined'])
         self.assertFalse(joined['invited'])
 
-    def test_an_invitation_can_be_turned_down(self, _):
+    def test_an_invitation_can_be_turned_down(self):
         key = self.make(visibility='private')
         self.client.post(f'{URL}{key}/share/', {'recipient_ids': [self.bo.id]})
         self.as_(self.bo)
@@ -137,20 +134,20 @@ class PeopleChallengeTests(APITestCase):
         self.assertEqual(self.keys('mine/'), [])
         self.assertEqual(self.client.get(f'{URL}{key}/').status_code, 404)
 
-    def test_members_stay_when_it_turns_private(self, _):
+    def test_members_stay_when_it_turns_private(self):
         key = self.make()
         self.as_(self.bo).client.post(f'{URL}{key}/join/')
         self.as_(self.ana).client.patch(f'{URL}{key}/', {'visibility': 'private'})
         self.assertEqual(self.as_(self.bo).client.get(f'{URL}{key}/').status_code, 200)
         self.assertEqual(self.as_(self.cy).client.get(f'{URL}{key}/').status_code, 404)
 
-    def test_only_friends_can_be_invited(self, _):
+    def test_only_friends_can_be_invited(self):
         key = self.make()
         response = self.client.post(f'{URL}{key}/share/', {'recipient_ids': [self.cy.id]})
         self.assertEqual(response.data['code'], 'not_friends')
         self.assertFalse(ChallengeInvite.objects.exists())
 
-    def test_anyone_shares_a_public_or_curated_one(self, _):
+    def test_anyone_shares_a_public_or_curated_one(self):
         key = self.make()
         self.as_(self.bo)
         for path in (key, 'batman'):
@@ -165,7 +162,7 @@ class PeopleChallengeTests(APITestCase):
 
     # Joining and leaving
 
-    def test_leaving_keeps_the_films(self, _):
+    def test_leaving_keeps_the_films(self):
         key = self.make()
         self.as_(self.bo).client.post(f'{URL}{key}/join/')
         self.assertEqual(self.client.delete(f'{URL}{key}/join/').status_code, 204)
@@ -178,7 +175,7 @@ class PeopleChallengeTests(APITestCase):
 
     # Searching
 
-    def test_search_looks_at_names_people_and_films(self, _):
+    def test_search_looks_at_names_people_and_films(self):
         key = self.make(description='Crews and vaults')
         self.as_(self.bo)
         self.assertEqual(self.keys('browse/'), [key])
@@ -194,7 +191,7 @@ class PeopleChallengeTests(APITestCase):
         self.assertEqual(match('ronin'), 'Ronin')
         self.assertEqual(match('heist ron'), 'Ronin')
 
-    def test_browsing_leaves_out_what_is_already_yours(self, _):
+    def test_browsing_leaves_out_what_is_already_yours(self):
         key = self.make()
         self.assertEqual(self.keys('browse/'), [])
         # Searching finds it all the same.
@@ -202,7 +199,7 @@ class PeopleChallengeTests(APITestCase):
 
     # Who does what
 
-    def test_members_are_ordered_by_how_far_they_are(self, _):
+    def test_members_are_ordered_by_how_far_they_are(self):
         key = self.make()
         self.as_(self.bo).client.post(f'{URL}{key}/join/')
         self.watch(self.bo, HEAT)
@@ -212,7 +209,7 @@ class PeopleChallengeTests(APITestCase):
             [('bo_films', 1, True), ('ana_films', 0, False)],
         )
 
-    def test_activity_tells_joins_films_and_finishes(self, _):
+    def test_activity_tells_joins_films_and_finishes(self):
         key = self.make()
         now = timezone.now()
         # Watched long before: counts, but it is not news.
@@ -238,7 +235,7 @@ class PeopleChallengeTests(APITestCase):
         # Someone outside sees nothing of it there.
         self.assertEqual(self.as_(self.cy).client.get(f'{URL}activity/').data['data'], [])
 
-    def test_blocked_people_do_not_see_each_other(self, _):
+    def test_blocked_people_do_not_see_each_other(self):
         key = self.make()
         self.as_(self.bo).client.post(f'{URL}{key}/join/')
         Block.objects.create(blocker=self.ana, blocked=self.bo)
@@ -251,14 +248,14 @@ class PeopleChallengeTests(APITestCase):
         )
         self.assertEqual(self.client.get(f'{URL}{key}/').data['faces'], [])
 
-    def test_faces_put_friends_first(self, _):
+    def test_faces_put_friends_first(self):
         key = self.make()
         self.as_(self.bo).client.post(f'{URL}{key}/join/')
         self.as_(self.cy).client.post(f'{URL}{key}/join/')
         faces = self.as_(self.ana).client.get(f'{URL}{key}/').data['faces']
         self.assertEqual([face['username'] for face in faces], ['bo_films', 'cy_films'])
 
-    def test_more_challenges_need_no_more_queries(self, _):
+    def test_more_challenges_need_no_more_queries(self):
         def queries():
             with CaptureQueriesContext(connection) as captured:
                 self.as_(self.bo).client.get(f'{URL}browse/')
@@ -270,7 +267,7 @@ class PeopleChallengeTests(APITestCase):
             self.as_(self.ana).make(name=f'Challenge {index}')
         self.assertEqual(queries(), one)
 
-    def test_guests_are_asked_to_sign_in(self, _):
+    def test_guests_are_asked_to_sign_in(self):
         self.client.force_authenticate(None)
         for path in ('', 'mine/', 'browse/', 'activity/', 'batman/'):
             self.assertEqual(self.client.get(URL + path).status_code, 401, path)

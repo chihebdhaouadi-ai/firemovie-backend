@@ -9,7 +9,8 @@ import datetime
 from django.db.models import Count, Q
 
 from config.guests import shown_name
-from films.models import Film, FilmEntry
+from films.catalog import films_at_hand
+from films.models import FilmEntry
 from messaging.models import Block
 from movielists.models import MovieList, MovieListComment, MovieListLike
 from takes.models import FilmReaction, Take, TakeComment, TakeVote, VoteKind
@@ -99,7 +100,7 @@ def _film(film_id, films):
 
 
 def _films(ids):
-    return {film.imdb_id: film for film in Film.objects.filter(imdb_id__in=ids)}
+    return films_at_hand(list(ids))
 
 
 def _shared(user, viewer):
