@@ -260,3 +260,14 @@ class ChallengeDare(models.Model):
                 fields=['sender', 'recipient', 'challenge_key'], name='challenge_dare_unique',
             ),
         ]
+
+
+class SourceAnswer(models.Model):
+    """What a paid film source answered, so a restart does not ask again."""
+
+    key = models.CharField(max_length=200, unique=True)
+    answer = models.JSONField()
+    asked_at = models.DateTimeField()
+
+    class Meta:
+        db_table = 'source_answers'
