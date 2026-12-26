@@ -56,6 +56,8 @@ class Notification(models.Model):
         MOVIE_SUGGESTION = 'movie_suggestion', 'Movie suggestion'
         TAKE_SHARED = 'take_shared', 'Take shared with you'
         TAKE_MENTION = 'take_mention', 'Mentioned in a comment'
+        CHALLENGE = 'challenge', 'Challenged by a friend'
+        CHALLENGE_REMINDER = 'challenge_reminder', 'Reminded of a challenge'
 
     recipient = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='notifications',
@@ -77,6 +79,8 @@ class Notification(models.Model):
     comment = models.ForeignKey(
         'takes.TakeComment', on_delete=models.CASCADE, null=True, blank=True, related_name='+',
     )
+    # Challenges: which one; `message` is what it is called.
+    challenge_key = models.CharField(max_length=40, blank=True, default='')
     # The sender's note on a shared take.
     message = models.CharField(max_length=280, blank=True, default='')
     read = models.BooleanField(default=False)

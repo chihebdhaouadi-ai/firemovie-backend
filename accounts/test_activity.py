@@ -159,3 +159,34 @@ class ActivityTests(APITestCase):
         with CaptureQueriesContext(connection) as many:
             self.get()
         self.assertEqual(len(few), len(many))
+
+    def test_one_day_and_a_month(self):
+        day = self.start.replace(hour=12, minute=0, second=0, microsecond=0) - timedelta(days=2)
+        for film, hours in (('tt0000001', 0), ('tt0000002', 5), ('tt0000003', 30)):
+            row = FilmEntry.objects.create(user=self.ana, film_id=film, list_type='watched')
+            FilmEntry.objects.filter(pk=row.pk).update(created_at=day - timedelta(hours=hours))
+        first = day - timedelta(hours=12)
+        span = {'from': first.isoformat(), 'to': (first + timedelta(days=1)).isoformat()}
+        response = self.get(**span)
+        self.assertEqual([row['film']['title'] for row in response.data['items']], ['Heat', 'Alien'])
+        self.assertIsNone(response.data['next'])
+        self.assertIsNone(response.data['shared'])
+
+        url = f'/api/account/users/{self.ana.pk}/activity/calendar'
+        month = {'from': (day - timedelta(days=20)).isoformat(), 'to': (day + timedelta(days=5)).isoformat()}
+        items = self.client.get(url, month).data['items']
+        self.assertEqual([row['poster_url'] for row in items], [f'https://p/{n}.jpg' for n in (1, 2, 3)])
+        self.assertEqual({row['kind'] for row in items}, {'watched'})
+
+        # Too long, back to front, without a time zone, or not a time at all.
+        for bad in (
+            {'from': (day - timedelta(days=60)).isoformat(), 'to': day.isoformat()},
+            {'from': day.isoformat(), 'to': first.isoformat()},
+            {'from': '2026-12-01T00:00:00', 'to': '2026-12-02T00:00:00'},
+            {'from': 'soon', 'to': 'later'}, {'from': '2026-13-41T00:00:00Z', 'to': day.isoformat()}, {},
+        ):
+            self.assertEqual(self.client.get(url, bad).status_code, 400, bad)
+        # Friends only, as the list is.
+        self.assertEqual(
+            self.client.get(f'/api/account/users/{self.ben.pk}/activity/calendar', month).status_code, 403,
+        )

@@ -6,6 +6,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from accounts.models import User
+from films.challenges import remind
 from realtime.signals import push_notification_read
 
 from .models import FriendRequest, Notification
@@ -136,6 +137,7 @@ def cancel_request(request, request_id):
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
 def notifications(request):
+    remind(request.user)
     mine = Notification.objects.filter(recipient=request.user)
     items = mine.select_related('actor', 'suggestion', 'take', 'friend_request')[:NOTIFICATIONS_LIMIT]
     return Response({

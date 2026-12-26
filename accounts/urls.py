@@ -8,5 +8,6 @@ urlpatterns = [
     path('profile', views.profile_view, name='profile'),
     path('users/<int:user_id>/content', views.public_profile_content, name='public_profile_content'),
     path('users/<int:user_id>/activity', views.user_activity, name='user_activity'),
+    path('users/<int:user_id>/activity/calendar', views.user_activity_calendar, name='user_activity_calendar'),
     path('users/<int:user_id>', views.public_profile_view, name='public_profile'),
 ]

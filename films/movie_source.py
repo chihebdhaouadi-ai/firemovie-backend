@@ -170,7 +170,15 @@ def fetch_film_detail(film_id):
         'director': _first(detail.get('Director')),
         'poster_url': _poster(detail.get('Poster')),
         'rating': _float(detail.get('imdbRating')),
+        'rated': _rated(detail.get('Rated')),
     }
+
+
+def _rated(value):
+    """The US age rating; '' for a film without one."""
+    if not isinstance(value, str) or value.strip().lower() in ('', 'n/a', 'not rated', 'unrated'):
+        return ''
+    return value.strip()[:20]
 
 
 def _runtime(value):
