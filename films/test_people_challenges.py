@@ -271,3 +271,14 @@ class PeopleChallengeTests(APITestCase):
         self.client.force_authenticate(None)
         for path in ('', 'mine/', 'browse/', 'activity/', 'batman/'):
             self.assertEqual(self.client.get(URL + path).status_code, 401, path)
+
+    def test_members_tell_who_is_a_friend(self):
+        for user in (self.ana, self.bo, self.cy):
+            self.as_(user)
+            self.client.post(f'{URL}batman/join/')
+        self.as_(self.ana)
+        rows = self.client.get(f'{URL}batman/members/').data['data']
+        self.assertEqual(
+            {row['user']['username']: row['is_friend'] for row in rows},
+            {'ana_films': False, 'bo_films': True, 'cy_films': False},
+        )

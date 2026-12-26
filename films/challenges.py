@@ -479,16 +479,18 @@ def members(user, key, request=None):
     ).values_list('user_id', flat=True):
         done[user_id] += 1
     rows.sort(key=lambda row: -done[row.user_id])
-    # The viewer is always there, however long the list.
+    friends = friend_ids(user)
+    # The viewer and their friends are always there, however long the list.
     shown = [
         row for index, row in enumerate(rows)
-        if index < MEMBERS_LIMIT or row.user_id == user.id
+        if index < MEMBERS_LIMIT or row.user_id == user.id or row.user_id in friends
     ]
     return [
         {
             'user': _card(row.user, request),
             'watched': done[row.user_id],
             'is_me': row.user_id == user.id,
+            'is_friend': row.user_id in friends,
             'joined_at': row.joined_at,
         }
         for row in shown
