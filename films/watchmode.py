@@ -313,6 +313,9 @@ def person_imdb_id(person_id):
 
 
 def _sources(rows):
+    if not rows:
+        # Nothing to put a logo on, so nothing to ask.
+        return []
     try:
         logos = _source_logos()
     except (MovieSourceNotConfigured, MovieSourceUnavailable):
